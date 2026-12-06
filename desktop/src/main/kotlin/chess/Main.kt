@@ -348,8 +348,9 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
         val move = latestEngineMove ?: return@LaunchedEffect
         if (screen == Screen.BOARD && automaticCommentary && dialogue.isLoaded && !dialogue.busy && move.ply > lastCommentaryPly) {
             lastCommentaryPly = move.ply
-            dialogue.respond("I played ${move.san}. Give the player one short, warm, mischievous quip about that move. " +
-                "Use first person, keep the chess facts accurate, and end with a complete sentence.",
+            dialogue.respond("I played ${move.san}. Give the player one short, warm, mischievous quip in first person. " +
+                "Quote the move as ${move.san} and joke about your own grand plans or the piece's personality. " +
+                "Leave out the move's route, threats, and tactical effects.",
                 game.humanSource, game, commentaryEvents, commentaryMove = move)
         }
     }
