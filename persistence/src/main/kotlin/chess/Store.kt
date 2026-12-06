@@ -4,7 +4,7 @@ import java.nio.file.Path
 import java.sql.Connection
 import org.sqlite.SQLiteConfig
 
-internal class Store(path: Path) {
+class Store(path: Path) : GameRepository {
     private val url = "jdbc:sqlite:$path"
 
     private fun connect(): Connection = SQLiteConfig().apply {
@@ -96,7 +96,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun importedTrainingResult(): ImportedTrainingResult? = connect().use { db ->
+    override fun importedTrainingResult(): ImportedTrainingResult? = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM imported_training_result WHERE id = 1").use { rows ->
                 if (rows.next()) ImportedTrainingResult(
@@ -106,7 +106,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun saveImportedTrainingResult(result: ImportedTrainingResult) {
+    override fun saveImportedTrainingResult(result: ImportedTrainingResult) {
         connect().use { db ->
             db.prepareStatement("""
                 INSERT INTO imported_training_result (id, dataset_username, games_processed, moves_learned)
@@ -124,7 +124,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun trainingSettings(): TrainingSettings? = connect().use { db ->
+    override fun trainingSettings(): TrainingSettings? = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM training_settings WHERE id = 1").use { rows ->
                 if (rows.next()) TrainingSettings(
@@ -138,7 +138,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun saveTrainingSettings(settings: TrainingSettings) {
+    override fun saveTrainingSettings(settings: TrainingSettings) {
         connect().use { db ->
             db.prepareStatement("""
                 INSERT INTO training_settings
@@ -159,18 +159,18 @@ internal class Store(path: Path) {
         }
     }
 
-    fun save(game: Game): Game = connect().use { save(it, game) }
+    override fun save(game: Game): Game = connect().use { save(it, game) }
 
     private fun save(db: Connection, game: Game): Game = checkNotNull(writeGame(db, game))
 
-    fun updateGame(expected: Game, updated: Game): Game = connect().use { db ->
+    override fun updateGame(expected: Game, updated: Game): Game = connect().use { db ->
         require(expected.id > 0 && expected.id == updated.id)
         checkNotNull(writeGame(db, updated, expected = expected)) {
             "The saved game changed in another session. Reopen the game before continuing."
         }
     }
 
-    fun saveEngineMove(game: Game, move: Move): Game {
+    override fun saveEngineMove(game: Game, move: Move): Game {
         val history = game.positions()
         val position = history.last()
         check(!game.imported && game.result == null && position.white != game.humanWhite) { "No engine move is due." }
@@ -212,7 +212,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun importGames(games: List<Game>): List<Game> = connect().use { db ->
+    override fun importGames(games: List<Game>): List<Game> = connect().use { db ->
         db.autoCommit = false
         try {
             val known = db.createStatement().use { statement ->
@@ -250,7 +250,7 @@ internal class Store(path: Path) {
             normalizedUsername(dataset),
         )
 
-    fun recordHumanAttempt(game: Game, move: Move): RecordedAttempt = connect().use { db ->
+    override fun recordHumanAttempt(game: Game, move: Move): RecordedAttempt = connect().use { db ->
         val history = game.positions()
         val position = history.last()
         check(game.id > 0 && !game.imported && game.result == null && position.white == game.humanWhite) { "No human move is due." }
@@ -306,7 +306,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun attempts(): List<MoveAttempt> = connect().use { db ->
+    override fun attempts(): List<MoveAttempt> = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM move_attempts ORDER BY id DESC").use { rows ->
                 buildList {
@@ -321,7 +321,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun reviewAttempt(id: Long, review: Review) = connect().use { db ->
+    override fun reviewAttempt(id: Long, review: Review) = connect().use { db ->
         db.prepareStatement("UPDATE move_attempts SET review=? WHERE id=? AND violation IS NOT NULL").use {
             it.setString(1, review.name)
             it.setLong(2, id)
@@ -329,7 +329,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun games(): List<Game> = connect().use { db ->
+    override fun games(): List<Game> = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM games ORDER BY id DESC").use { rows ->
                 buildList {

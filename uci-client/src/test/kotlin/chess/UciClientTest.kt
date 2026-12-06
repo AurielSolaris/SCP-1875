@@ -33,6 +33,17 @@ class UciClientTest {
         return file
     }
 
+    @Test
+    fun locatesAnExecutableStockfishFromTheConfiguredPath() {
+        assumeTrue(Files.isExecutable(Path.of("/bin/sh")))
+        val executable = script("echo 'bestmove e2e4'")
+        val stockfish = Files.move(executable, executable.resolveSibling("stockfish"))
+        val detected = detectStockfish(searchPath = stockfish.parent.toString(),
+            home = folder.newFolder(), operatingSystem = "Linux")
+        assertEquals(stockfish.toString(), detected)
+        assertEquals(Move(52, 36), referenceMove(requireNotNull(detected), emptyList(), Position()))
+    }
+
     @Test(timeout = 5000)
     fun refusesMalformedAndIllegalReplies() {
         for (response in listOf("bestmove", "bestmove e2e5")) {

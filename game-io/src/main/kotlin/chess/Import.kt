@@ -10,7 +10,7 @@ private val notationSuffix = Regex("""[+#?!]+$""")
 private val destinationPattern = Regex("[a-h][1-8]")
 private val pgnResults = setOf("1-0", "0-1", "1/2-1/2", "*")
 
-internal fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
+fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
     val input = text.removePrefix("\uFEFF")
     val games = mutableListOf<Game>()
     val tags = mutableMapOf<String, String>()
@@ -101,9 +101,9 @@ private fun sourceLink(value: String?): String = value.orEmpty().trim().takeIf {
     (it.startsWith("https://") || it.startsWith("http://")) && it.none { char -> char.isWhitespace() || char.isISOControl() }
 }.orEmpty()
 
-internal data class ParsedImport(val games: List<Game>, val skipped: Int)
+data class ParsedImport(val games: List<Game>, val skipped: Int)
 
-internal fun scopeImport(games: List<Game>, username: String): ParsedImport {
+fun scopeImport(games: List<Game>, username: String): ParsedImport {
     val key = normalizedUsername(username)
     val scoped = games.mapNotNull { game ->
         val player = key.ifEmpty { game.datasetUsername }
@@ -115,7 +115,7 @@ internal fun scopeImport(games: List<Game>, username: String): ParsedImport {
     return ParsedImport(scoped, games.size - scoped.size)
 }
 
-internal fun readGameCsv(reader: Reader, username: String): ParsedImport {
+fun readGameCsv(reader: Reader, username: String): ParsedImport {
     val rows = csvRecords(reader).iterator()
     require(rows.hasNext()) { "The CSV file is empty." }
     val columns = rows.next().map { it.removePrefix("\uFEFF").trim().lowercase() }

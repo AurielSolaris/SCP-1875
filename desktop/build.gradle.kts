@@ -1,3 +1,8 @@
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+
 plugins {
     kotlin("jvm")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,17 +18,20 @@ dependencies {
     implementation(project(":game-domain"))
     implementation(project(":gameplay-engine"))
     implementation(project(":training"))
+    implementation(project(":persistence"))
+    implementation(project(":game-io"))
+    implementation(project(":uci-client"))
     add(engineTemplate.name, project(mapOf("path" to ":gameplay-engine", "configuration" to "standaloneEngine")))
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("org.xerial:sqlite-jdbc:3.51.1.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.compose.ui:ui-test-junit4:1.9.3")
 }
 kotlin { jvmToolchain(21) }
+val appIcon = rootProject.file("DOCS/logo/chess-ception-256.png")
 tasks.processResources {
-    from(rootProject.file("DOCS/logo/chess-ception-256.png")) { into("icons") }
+    from(appIcon) { into("icons") }
     from(engineTemplate) {
         into("engine")
         rename { "standalone.jar" }
@@ -39,7 +47,26 @@ tasks.test {
     }
 }
 compose.desktop {
-    application { mainClass = "chess.MainKt" }
+    application {
+        mainClass = "chess.MainKt"
+        nativeDistributions {
+            packageName = "ChessCeption"
+            modules("java.prefs", "java.sql", "jdk.unsupported")
+            linux { iconFile.set(appIcon) }
+        }
+    }
+}
+
+if (System.getProperty("os.name") == "Linux") {
+    tasks.withType<AbstractJLinkTask>().configureEach {
+        doLast {
+            // Compose strips JVM launchers from the image. UCI JARs need the matching java executable.
+            val java = destinationDir.file("bin/java").get().asFile.toPath()
+            Files.createDirectories(java.parent)
+            Files.copy(Path.of(javaHome.get(), "bin", "java"), java,
+                StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
 }
 
 val localInference = rootProject.file("inference/build/${System.mapLibraryName("chessception_inference")}")

@@ -2,6 +2,7 @@
 
 | Guide | Contents |
 | --- | --- |
+| [Build and run on Linux](BUILD.MD) | Gradle development run, native executable, and app menu icon |
 | [Architecture and compatibility](ARCHITECTURE.MD) | Gradle modules, dependency boundaries, standalone UCI engine, R8, and regression checks |
 | [Granite CPU setup](GRANITE.MD) | Model downloads, native build, dialogue configuration, and verification |
 | [CUDA setup](CUDA.MD) | Compute-only NVIDIA setup, precompiled kernels, and backend selection |

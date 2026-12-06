@@ -10,7 +10,7 @@ private val SkillOption = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-internal fun referenceMove(executable: String, moves: List<Move>, position: Position,
+fun referenceMove(executable: String, moves: List<Move>, position: Position,
                            difficulty: Difficulty = Difficulty.STANDARD, timeoutMillis: Long = 20_000): Move {
     require(timeoutMillis > 0) { "UCI timeout must be positive." }
     val command = if (executable.endsWith(".jar", ignoreCase = true)) {
@@ -76,7 +76,7 @@ internal fun referenceMove(executable: String, moves: List<Move>, position: Posi
     }
 }
 
-internal fun detectStockfish(
+fun detectStockfish(
     searchPath: String = System.getenv("PATH").orEmpty(),
     home: File = File(System.getProperty("user.home")),
     architecture: String = System.getProperty("os.arch"),

@@ -8,7 +8,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.StringWriter
 
 class MoveAttemptStoreTest {
     @get:Rule
@@ -32,8 +31,6 @@ class MoveAttemptStoreTest {
         store.reviewAttempt(rejected.attempt.id, Review.MISTAKE)
         assertTrue(Store(file).attempts().single().anomalyEligible)
         assertFalse(game.trainingEligible())
-        val export = StringWriter().also { writeAttemptDataset(store.attempts(), it) }.toString()
-        assertTrue(export.contains("\"PIECE_GEOMETRY\",\"MISTAKE\",\"true\""))
     }
 
     @Test

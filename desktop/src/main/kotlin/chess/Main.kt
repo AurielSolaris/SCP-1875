@@ -97,7 +97,7 @@ private fun appIcon() = remember {
 
 
 private data class WorkspaceData(
-    val store: Store,
+    val store: GameRepository,
     val games: List<Game>,
     val training: TrainingSettings?,
     val lastImportedTraining: ImportedTrainingResult?,

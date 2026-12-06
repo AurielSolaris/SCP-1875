@@ -10,11 +10,20 @@ Chess Ception is a Kotlin and Compose Desktop chess app inspired by the fictiona
 
 ## Run
 
-With JDK 21 installed, run from the project directory.
+From the project root, use JDK 21 to launch the development build.
 
 ```sh
 ./gradlew :desktop:run
 ```
+
+To build and run the Linux executable with its bundled Java runtime and knight icon, run these commands from the project root.
+
+```sh
+./gradlew :desktop:createDistributable
+./desktop/build/compose/binaries/main/app/ChessCeption/bin/ChessCeption
+```
+
+See the [Linux build guide](DOCS/BUILD.MD) for the output layout, app menu shortcut, and optional Granite setup.
 
 From **Home**, set up a new game, resume your current game, or open the **Game library**. The home screen also shows your progress toward unlocking the custom engine.
 

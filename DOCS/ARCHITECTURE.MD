@@ -25,7 +25,7 @@ For each module extraction, run the full JVM build and move relevant tests with 
 
 ## Stage 2 · Shared chess core
 
-`:chess-core` is a Kotlin/JVM 21 library with the board, move, standard rules, draw handling, FEN, and SAN. Its production dependency is the Kotlin standard library. Desktop depends on the core. Move-attempt records, their review labels, and the database transaction remain in desktop.
+`:chess-core` is a Kotlin/JVM 21 library with the board, move, standard rules, draw handling, FEN, and SAN. Its production dependency is the Kotlin standard library. Desktop depends on the core. At this stage, move-attempt records and their database transaction remained in desktop.
 
 The public types and notation functions keep the `chess` package. Pseudo-legal move generation stays internal to the core. Callers should validate untrusted moves with `StandardRules` before applying them. The position key, result strings, and notation keep their prior encoding.
 
@@ -40,23 +40,39 @@ Core tests own perft, move classification, special moves, draws, FEN, and SAN. D
 
 ## Stage 3 · Gameplay engine and training
 
-All five Gradle modules target JVM 21. The table shows direct dependencies within the project.
+Stage 3 established the gameplay and training boundaries. The current module dependencies are listed under Stage 4.
 
-| Module | Responsibility | Project dependencies |
-| --- | --- | --- |
-| `:chess-core` | Position, rules, and notation | None |
-| `:game-domain` | Game record, opponent and difficulty settings, training eligibility, and username normalization | Chess core |
-| `:gameplay-engine` | SCP-1875-E search, positional evaluation, move preferences and their binary format, and the UCI entry point | Chess core |
-| `:training` | Source selection and preference learning from game records | Game domain and gameplay engine |
-| `:desktop` | SCP-1875-U, SQLite, import/export, training progress, UCI clients, and optional Granite integration | All four libraries |
-
-Training accepts game records and produces a move-preference model for the gameplay engine. The engine can run independently with its built-in evaluation or consume a trained model. Dataset queries and the Compose training workflow stay in desktop. SCP-1875-A is planned for a later stage and will use the shared chess core.
+Training accepts game records and produces a move-preference model for the gameplay engine. The engine can run independently with its built-in evaluation or consume a trained model. SCP-1875-A is planned for a later stage and will use the shared chess core.
 
 The standalone build packages the gameplay engine, chess core, Kotlin runtime, and an empty preference model into one JAR. Desktop **Export engine** uses that JAR as a template and replaces its model and UCI name. Both builds use `chess.UciMainKt`, the existing model format, and the same resource names. The SQLite schema and saved setting keys are unchanged. A standalone engine test starts the JAR in a clean directory and checks its UCI handshake and depth-two search. Desktop tests exercise a fresh trained export alongside the frozen pre-refactor export.
 
 ```sh
 ./gradlew :gameplay-engine:test :gameplay-engine:standaloneJar :training:test
 java -jar gameplay-engine/build/libs/scp-1875-e.jar
+./gradlew test build
+```
+
+## Stage 4 · Data and external integrations
+
+All modules target JVM 21. The table shows direct project dependencies.
+
+| Module | Responsibility | Project dependencies |
+| --- | --- | --- |
+| `:chess-core` | Position, standard rules, and notation | None |
+| `:game-domain` | Game and move-attempt records, difficulty, training settings, and the `GameRepository` interface | Chess core |
+| `:gameplay-engine` | SCP-1875-E search, evaluation, move preferences, and standalone UCI entry point | Chess core |
+| `:training` | Source selection and preference learning | Game domain and gameplay engine |
+| `:persistence` | SQLite schema, migrations, queries, and game and move-attempt transactions | Game domain |
+| `:game-io` | PGN and CSV reading and writing, and safe file export | Game domain |
+| `:uci-client` | Stockfish discovery and external UCI process communication | Game domain |
+| `:desktop` | SCP-1875-U, application workflows, trained JAR export, and optional Granite integration | All seven libraries |
+
+Desktop opens the SQLite implementation at startup and uses the repository interface to save games, record attempts, and persist training settings. SQLite stays behind the persistence module. The schema remains at version 2 and existing settings and on-disk formats retain their encodings. The format and UCI modules can be tested with no database or Compose runtime.
+
+The desktop export still uses the standalone engine template from Stage 3. The extracted UCI client can launch that JAR or a native UCI executable. The gameplay engine and training library have no dependency on the client. The [desktop build guide](BUILD.MD) covers launching from Gradle and from the Linux app image.
+
+```sh
+./gradlew :persistence:test :game-io:test :uci-client:test
 ./gradlew test build
 ```
 

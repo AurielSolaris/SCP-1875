@@ -11,7 +11,7 @@ private fun Game.score(): String = when (val score = result?.substringBefore(" Â
     else -> score
 }
 
-internal fun Game.writePgn(output: Writer) {
+fun Game.writePgn(output: Writer) {
     fun tag(name: String, value: String) {
         val escaped = value.replace('\r', ' ').replace('\n', ' ').replace("\\", "\\\\").replace("\"", "\\\"")
         output.write("[$name \"$escaped\"]\n")
@@ -51,7 +51,7 @@ internal fun Game.writePgn(output: Writer) {
 internal const val GAME_CSV_FORMAT = "chess-ception-1"
 internal const val CSV_ESCAPED_PREFIXES = "=+-@'"
 
-internal fun writeDataset(games: List<Game>, output: Writer) {
+fun writeDataset(games: List<Game>, output: Writer) {
     output.write("game_id,opponent,human_side,result,termination,training_eligible,uci_moves,difficulty,human_source,imported,dataset_username,source_url,csv_format\r\n")
     for (game in games.sortedBy(Game::id)) {
         val fields = listOf(
@@ -81,7 +81,7 @@ private fun Writer.csvRow(fields: List<String>) {
     } + "\r\n")
 }
 
-internal fun writeAttemptDataset(attempts: List<MoveAttempt>, output: Writer) {
+fun writeAttemptDataset(attempts: List<MoveAttempt>, output: Writer) {
     output.write("attempt_id,game_id,ply,source,before_fen,piece,from_square,to_square,promotion,violation,review,anomaly_eligible\r\n")
     for (attempt in attempts.sortedBy(MoveAttempt::id)) {
         output.csvRow(listOf(
@@ -96,7 +96,7 @@ internal fun writeAttemptDataset(attempts: List<MoveAttempt>, output: Writer) {
 internal fun writeExport(destination: Path, replace: Boolean, write: (Writer) -> Unit) =
     writeExportFile(destination, replace) { temporary -> Files.newBufferedWriter(temporary).use(write) }
 
-internal fun writeExportFile(destination: Path, replace: Boolean, write: (Path) -> Unit) {
+fun writeExportFile(destination: Path, replace: Boolean, write: (Path) -> Unit) {
     val temporary = Files.createTempFile(destination.parent, ".chess-ception-", ".tmp")
     try {
         write(temporary)

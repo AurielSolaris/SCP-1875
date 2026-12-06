@@ -42,6 +42,9 @@ class CompatibilityBaselineTest {
         assertTrue(rejected.anomalyEligible)
         assertNull(attempts.getValue(2L).violation)
 
+        val attemptCsv = StringWriter().also { writeAttemptDataset(attempts.values.toList(), it) }.toString()
+        assertTrue(attemptCsv.contains("\"PIECE_GEOMETRY\",\"MISTAKE\",\"true\""))
+
         val pgn = StringWriter().also(finished::writePgn).toString()
         val restoredPgn = readPgn(pgn).single()
         assertEquals(finished.moves, restoredPgn.moves)

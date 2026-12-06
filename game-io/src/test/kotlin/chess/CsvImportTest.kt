@@ -1,0 +1,33 @@
+package chess
+
+import java.io.StringReader
+import java.io.StringWriter
+import org.junit.Assert.*
+import org.junit.Test
+
+class CsvImportTest {
+    @Test
+    fun nativeCsvRoundTripsWithBlackPlayerAndRejectsIllegalMoves() {
+        val original = readPgn("[White \"Alice\"]\n[Black \"Bob\"]\n1. e4 e5 *").single()
+            .copy(humanWhite = false, humanSource = "Bob", opponent = "Alice", datasetUsername = "bob")
+        val csv = StringWriter().also { writeDataset(listOf(original), it) }.toString()
+        assertEquals(original, readGameCsv(StringReader(csv), "").games.single())
+        assertThrows(IllegalArgumentException::class.java) {
+            readGameCsv(StringReader("uci_moves\ne2e5\n"), "")
+        }
+    }
+    @Test
+    fun spreadsheetProtectionRoundTripsNativeTextWithEmbeddedQuotesAndNewlines() {
+        val original = readPgn("1. e4 e5 *").single()
+            .copy(humanSource = " =SUM(1,2)", opponent = "'Bob \"quoted\"\nclub", sourceUrl = "https://example.com/game/1")
+        val csv = StringWriter().also { writeDataset(listOf(original), it) }.toString()
+        val restored = readGameCsv(StringReader(csv), "").games.single()
+        assertEquals(original.humanSource, restored.humanSource)
+        assertEquals(original.opponent, restored.opponent)
+        assertEquals(original.moves, restored.moves)
+        assertEquals(original.sourceUrl, restored.sourceUrl)
+        val fallback = readGameCsv(StringReader("pgn,uci_moves\n,e2e4\n"), "")
+        assertEquals(1, fallback.games.single().moves.size)
+    }
+
+}
