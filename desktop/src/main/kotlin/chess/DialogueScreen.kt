@@ -141,14 +141,26 @@ internal fun DialogueScreen(
                     modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(prompt, { if (it.length <= 8192) prompt = it }, label = { Text("System prompt") },
                     minLines = 4, maxLines = 8, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ controller.savePrompt(prompt) },
+                        enabled = controller.initialized && !busy && prompt.isNotBlank() && prompt != settings.prompt) {
+                        Text("Save prompt")
+                    }
+                    TextButton({
+                        if (settings.prompt == DEFAULT_DIALOGUE_PROMPT) {
+                            prompt = DEFAULT_DIALOGUE_PROMPT
+                        } else {
+                            controller.restoreDefaultPrompt()
+                        }
+                    }, enabled = controller.initialized && !busy &&
+                        (prompt != DEFAULT_DIALOGUE_PROMPT || settings.prompt != DEFAULT_DIALOGUE_PROMPT)) {
+                        Text("Restore default prompt")
+                    }
+                }
                 Button({ controller.load(DialogueSettings(path.trim(), threads.toInt(), prompt)) },
                     enabled = controller.initialized && !busy && path.isNotBlank() &&
                         (threads.toIntOrNull()?.let { it in 0..64 } == true) && prompt.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()) { Text(if (controller.isLoaded) "Reload model" else "Load model") }
-                TextButton({ controller.savePrompt(prompt) },
-                    enabled = controller.initialized && !busy && prompt.isNotBlank() && prompt != settings.prompt) {
-                    Text("Save prompt")
-                }
                 TextButton({ confirmClear = true }, enabled = !busy && memory.exchanges.isNotEmpty()) {
                     Text("Clear conversation")
                 }

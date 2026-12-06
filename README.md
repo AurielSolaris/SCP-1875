@@ -30,6 +30,8 @@ The optional dialogue runtime runs IBM Granite 4.2 3B or Granite 4.0 Micro in Q6
 
 Chess runs with the normal JDK 21 setup. Build the optional native library once in `inference/build` and the Gradle launcher finds it automatically. Select your GGUF file on the dialogue page. [Build, model setup, and verification](CPU-LLM-Integr.md)
 
+Use **Restore default prompt** in **SCP dialogue** to restore SCP-1875’s built-in prompt and keep your conversation history.
+
 ## Import external games
 
 Choose **Game library → Import PGN or CSV**. PGN supports one or more standard games. CSV supports multiline PGN in a `pgn` column, including Chess.com exports, or Chess Ception’s own `uci_moves` column. The importer validates the main line and skips repeat imports within each dataset. CSV rows for variants, alternate starting positions, or missing moves are skipped.

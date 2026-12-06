@@ -84,13 +84,17 @@ internal class DialogueController(
         }
     }
 
-    fun savePrompt(prompt: String) {
+    fun restoreDefaultPrompt() = savePrompt(DEFAULT_DIALOGUE_PROMPT, "Default prompt restored.")
+
+    fun savePrompt(prompt: String) = savePrompt(prompt, "System prompt saved.")
+
+    private fun savePrompt(prompt: String, success: String) {
         if (!initialized || prompt.isBlank()) return
         action("Saving system prompt…") {
             val next = document.copy(settings = document.settings.copy(prompt = prompt))
             withContext(Dispatchers.IO) { storage.save(next) }
             document = next
-            status = "System prompt saved."
+            status = success
         }
     }
 

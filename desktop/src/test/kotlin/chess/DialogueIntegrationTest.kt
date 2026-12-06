@@ -118,7 +118,9 @@ class DialogueIntegrationTest {
     @Test
     fun restoresSavedGraniteAndUpdatesOnlyTheFormerDefaultPrompt() = runBlocking {
         val storage = DialogueStorage(folder.root.toPath().resolve("dialogue.json"))
-        storage.save(DialogueDocument(DialogueSettings("saved.gguf", 3, LEGACY_DIALOGUE_PROMPT)))
+        val memory = DialogueMemory().append("What did I play?", reply, emptyList())
+        storage.save(DialogueDocument(DialogueSettings("saved.gguf", 3, LEGACY_DIALOGUE_PROMPT))
+            .withProfile("Alice", memory))
         val engine = object : DialogueEngine {
             override fun generate(prompt: String, context: String, maxTokens: Int): String = error("Unexpected generation")
             override fun cancel() {}
@@ -136,8 +138,15 @@ class DialogueIntegrationTest {
             assertEquals(DEFAULT_DIALOGUE_PROMPT, controller.document.settings.prompt)
             controller.savePrompt("My customized prompt")
             waitForIdle(controller)
+            assertEquals("My customized prompt", storage.load().settings.prompt)
+            controller.restoreDefaultPrompt()
+            waitForIdle(controller)
+            assertTrue(controller.isLoaded)
+            assertEquals(DEFAULT_DIALOGUE_PROMPT, controller.document.settings.prompt)
         }
-        assertEquals("My customized prompt", storage.load().settings.prompt)
+        val restored = storage.load()
+        assertEquals(DialogueSettings("saved.gguf", 3, DEFAULT_DIALOGUE_PROMPT), restored.settings)
+        assertEquals(memory, restored.profile("Alice"))
     }
 
     @Test
