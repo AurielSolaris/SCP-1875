@@ -68,6 +68,8 @@ In Chess Ception, select **UCI** and enter the JAR path. For other UCI clients, 
 
 ## Engineering and tests
 
+The [Linux test-system snapshot](docs/system-specs.md) records the hardware, fractional display scaling, graphics stack, and why NVIDIA was disabled on this laptop.
+
 ```sh
 ./gradlew test
 ./gradlew build
