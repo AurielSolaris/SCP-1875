@@ -18,6 +18,8 @@ With JDK 21 installed, run from the project directory.
 
 From **Home**, set up a new game, resume your current game, or open the **Game library**. The home screen also shows your progress toward unlocking the custom engine.
 
+Open **Display settings** from Home or **Display** above the board to choose a startup size. **Apply and reopen** recreates the window and remembers the setting. If manual resizing gives you black margins, choose a fixed preset and enable **Lock window size**.
+
 Select **Reference** to play the built-in opponent immediately. Select **UCI** to use an installed engine and enter its executable path. The app preselects Stockfish when it finds it on PATH, in a common executable directory, or in a release extracted under `~/.local/opt/stockfish-19`. Use **Detect Stockfish** in UCI setup to rescan after installation. Choose **Easy**, **Standard**, or **Hard** before starting. Difficulty changes the built-in search depth and the UCI time budget. The app also sets Skill Level when the UCI engine advertises that option. Existing games are labeled Standard.
 
 Click a piece and a highlighted destination to move. With **Move hints** enabled, dots mark legal moves and rings mark captures. To castle, select the king and click its marked destination or the corresponding rook. Select a completed game in the **Game library** and use **Previous** and **Next** to replay it. The app saves every move in `~/.chess-ception/games.sqlite` and resumes an unfinished game when reopened.

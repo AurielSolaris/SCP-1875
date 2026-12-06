@@ -1,11 +1,13 @@
 package chess
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -57,9 +59,18 @@ internal fun BoardCommentary(
             controller.failed -> controller.status.orEmpty()
             else -> reply?.dialogue ?: if (automatic) "I’ll have a word after my move." else "Ask about this position."
         }
-        Text(text, modifier = Modifier.heightIn(min = 21.dp, max = 38.dp),
-            color = if (controller.failed && controller.isLoaded) MaterialTheme.colors.error else Muted,
-            fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val replyScroll = rememberScrollState()
+        LaunchedEffect(text) { replyScroll.scrollTo(0) }
+        Box(Modifier.widthIn(min = 128.dp).fillMaxWidth().height(if (controller.isLoaded) 64.dp else 36.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(replyScroll).padding(end = 12.dp)) {
+                Text(text, color = if (controller.failed && controller.isLoaded) MaterialTheme.colors.error else Muted,
+                    fontSize = 13.sp)
+            }
+            if (replyScroll.maxValue > 0) {
+                VerticalScrollbar(rememberScrollbarAdapter(replyScroll),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            }
+        }
         if (controller.isLoaded) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

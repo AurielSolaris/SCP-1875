@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
@@ -41,10 +42,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.Component
 import java.io.Writer
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.prefs.Preferences
+import javax.swing.Timer
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -100,7 +106,7 @@ private data class WorkspaceData(
 
 fun main() {
     // Keep XWayland's render surface in sync with compositor-driven window resizes.
-    if (System.getProperty("os.name").startsWith("Linux") && !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() &&
+    if (System.getProperty("os.name").startsWith("Linux") &&
         System.getProperty("skiko.renderApi").isNullOrBlank() && System.getenv("SKIKO_RENDER_API").isNullOrBlank()) {
         System.setProperty("skiko.renderApi", "SOFTWARE")
     }
@@ -108,6 +114,20 @@ fun main() {
 }
 
 private fun launchDesktop() = application {
+    val preferences = remember { Preferences.userRoot().node("chess-ception/display") }
+    var display by remember { mutableStateOf(runCatching { DisplaySettings.load(preferences) }.getOrDefault(DisplaySettings())) }
+    var revision by remember { mutableIntStateOf(0) }
+    key(revision) {
+        ChessWindow(display, onQuit = ::exitApplication) { next ->
+            next.save(preferences)
+            display = next
+            revision++
+        }
+    }
+}
+
+@Composable
+private fun ChessWindow(display: DisplaySettings, onQuit: () -> Unit, onDisplayChange: (DisplaySettings) -> Unit) {
     val opened by produceState<Result<WorkspaceData>?>(null) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -119,9 +139,32 @@ private fun launchDesktop() = application {
             }
         }
     }
-    Window(onCloseRequest = ::exitApplication, title = "Chess Ception", icon = appIcon(),
-        state = rememberWindowState(placement = WindowPlacement.Maximized, width = 1100.dp, height = 820.dp)) {
-        SideEffect { window.minimumSize = Dimension(850, 710) }
+    val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.size }
+    val size = remember(display, workArea) { display.size.fit(workArea) }
+    Window(onCloseRequest = onQuit, title = "Chess Ception", icon = appIcon(), resizable = display.resizable,
+        state = rememberWindowState(
+            placement = if (display.size == WindowSize.MAXIMIZED) WindowPlacement.Maximized else WindowPlacement.Floating,
+            position = WindowPosition(Alignment.Center), width = size.width.dp, height = size.height.dp,
+        )) {
+        DisposableEffect(window) {
+            window.minimumSize = Dimension(minOf(850, size.width), minOf(710, size.height))
+            window.contentPane.background = java.awt.Color(0x111915)
+            // Revalidate and repaint once the compositor finishes a burst of configure events.
+            val redraw = Timer(90) {
+                if (window.isShowing) {
+                    window.validate()
+                    window.contentPane.repaint()
+                }
+            }.apply { isRepeats = false }
+            val resize = object : ComponentAdapter() {
+                override fun componentResized(event: ComponentEvent) = redraw.restart()
+            }
+            window.addComponentListener(resize)
+            onDispose {
+                redraw.stop()
+                window.removeComponentListener(resize)
+            }
+        }
         MaterialTheme(colors = darkColors(primary = Mint, background = Background, surface = Panel,
             onPrimary = Background, onSurface = Ink, onBackground = Ink, error = Color(0xFFFFAAA0)),
             typography = AppTypography) {
@@ -130,7 +173,7 @@ private fun launchDesktop() = application {
                 if (data == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else {
-                    data.fold({ Workspace(it, window, ::exitApplication) }, {
+                    data.fold({ Workspace(it, window, onQuit, display, onDisplayChange) }, {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("Could not open game database. ${it.message}", color = MaterialTheme.colors.error)
                         }
@@ -142,7 +185,9 @@ private fun launchDesktop() = application {
 }
 
 @Composable
-private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit) {
+private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit,
+                      display: DisplaySettings, onDisplayChange: (DisplaySettings) -> Unit) {
+    var displayPage by remember { mutableStateOf(false) }
     val store = data.store
     val exportScope = rememberCoroutineScope()
     val dialogue = remember(data.dialogueStorage) { DialogueController(data.dialogueStorage, exportScope) }
@@ -471,11 +516,16 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                 .onFailure { attemptNotice = it.message }
         }
     }
+    if (displayPage) {
+        DisplaySettingsPage(display, { displayPage = false }, onDisplayChange)
+        return
+    }
     if (screen == Screen.HOME) {
         Home(active?.takeIf { it.result == null }, completedReferenceGames, games.size,
             onPlay = { replay = null; screen = Screen.BOARD },
             onLibrary = { screen = Screen.LIBRARY }, onAttempts = { screen = Screen.ATTEMPTS },
-            onTraining = ::openTraining, onDialogue = ::openDialogue, onQuit = onQuit)
+            onTraining = ::openTraining, onDialogue = ::openDialogue,
+            onDisplay = { displayPage = true }, onQuit = onQuit)
         return
     }
     if (screen == Screen.DIALOGUE) {
@@ -611,6 +661,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                 Text("Chess Ception", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ displayPage = true }) { Text("Display") }
                 TextButton(::openDialogue) { Text("SCP dialogue") }
                 Text("TRAINING  ·  ${completedReferenceGames} / $MIN_GAMES", color = Mint, fontSize = 13.sp,
                     fontWeight = FontWeight.Bold)
@@ -661,7 +712,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                 }
                 Spacer(Modifier.height(10.dp))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    val commentaryHeight = if (dialogue.isLoaded) 146.dp else 88.dp
+                    val commentaryHeight = if (dialogue.isLoaded) 188.dp else 108.dp
                     val boardSize = minOf(maxWidth, if (commentaryGame == null) maxHeight
                         else (maxHeight - commentaryHeight).coerceAtLeast(0.dp))
                     val chooseSquare: ((Int) -> Unit)? = if (humanTurn && !recordingAttempt && !savingGame) {
@@ -811,7 +862,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
 
 @Composable
 private fun Home(active: Game?, completed: Int, saved: Int, onPlay: () -> Unit, onLibrary: () -> Unit,
-                 onAttempts: () -> Unit, onTraining: () -> Unit, onDialogue: () -> Unit, onQuit: () -> Unit) {
+                 onAttempts: () -> Unit, onTraining: () -> Unit, onDialogue: () -> Unit, onDisplay: () -> Unit, onQuit: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 28.dp)) {
         val previewSize = minOf(440.dp, maxWidth * .46f, maxHeight)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp),
@@ -846,7 +897,10 @@ private fun Home(active: Game?, completed: Int, saved: Int, onPlay: () -> Unit, 
                     Text(if (completed >= MIN_GAMES) "Unlocked · $completed completed reference games"
                         else "$completed of $MIN_GAMES reference games completed", color = Muted, fontSize = 13.sp)
                 }
-                TextButton(onQuit, modifier = Modifier.fillMaxWidth()) { Text("Quit") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onDisplay) { Text("Display settings") }
+                    TextButton(onQuit) { Text("Quit") }
+                }
             }
             val preview = remember(active) { active?.positions()?.last() ?: Position() }
             Board(preview, active?.humanWhite ?: true, null, emptyMap(),
