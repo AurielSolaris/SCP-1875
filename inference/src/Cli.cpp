@@ -10,7 +10,7 @@ int main(int argc, char** argv) {
     using Clock = std::chrono::steady_clock;
     try {
         if (argc < 3 || argc > 5) throw std::invalid_argument(
-            "Usage: scp-infer MODEL {tokens|detokenize|chat-tokens|logits|logits-stepped|generate|raw|benchmark} [threads] [scalar]");
+            "Usage: scp-infer MODEL {backend|tokens|detokenize|chat-tokens|logits|logits-stepped|generate|raw|benchmark} [threads] [scalar]");
         const auto load_start = Clock::now();
         scp::Runtime runtime(argv[1], argc > 3 ? static_cast<unsigned>(std::stoul(argv[3])) : 0,
                              argc > 4 && std::string_view(argv[4]) == "scalar");
@@ -18,7 +18,9 @@ int main(int argc, char** argv) {
         const std::string_view mode = argv[2];
         const std::string input(std::istreambuf_iterator<char>(std::cin), {});
         const std::atomic_bool cancelled{false};
-        if (mode == "tokens") {
+        if (mode == "backend") {
+            std::cout << runtime.backend() << '\n';
+        } else if (mode == "tokens") {
             std::cout << Json(runtime.tokenize(input)).dump() << '\n';
         } else if (mode == "detokenize") {
             const auto tokens = Json::parse(input).get<std::vector<std::uint32_t>>();
@@ -27,7 +29,7 @@ int main(int argc, char** argv) {
             const auto sizes = Json::parse(input).get<std::vector<std::size_t>>();
             auto elapsed = [](auto first, auto last) { return std::chrono::duration<double>(last - first).count(); };
             std::cout << "load_seconds=" << elapsed(load_start, loaded) << " threads=" << runtime.threads()
-                      << " avx2=" << runtime.avx2() << '\n';
+                      << " avx2=" << runtime.avx2() << " backend=" << runtime.backend() << '\n';
             const auto example = runtime.tokenize("The position is unchanged. ");
             for (auto size : sizes) {
                 if (size == 0 || size > scp::context_limit) throw std::invalid_argument("Invalid benchmark size");

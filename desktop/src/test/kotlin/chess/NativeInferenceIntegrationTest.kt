@@ -21,6 +21,13 @@ class NativeInferenceIntegrationTest {
         val executor = Executors.newSingleThreadExecutor()
         var unloaded = false
         try {
+            val backend = checkNotNull(bridge.backend(handle))
+            when (System.getenv("CHESS_INFERENCE_BACKEND")) {
+                "cuda" -> assertEquals("CUDA", backend)
+                "auto" -> assertTrue(backend == "CUDA" || backend.startsWith("CPU"))
+                else -> assertEquals("CPU", backend)
+            }
+            println("Native inference backend: $backend")
             assertThrows(IllegalArgumentException::class.java) { bridge.generate(0, system, event, 48) }
             assertThrows(IllegalArgumentException::class.java) { bridge.generate(handle, system, event, 0) }
             assertThrows(IllegalStateException::class.java) { bridge.generate(handle, system, "invalid JSON", 48) }

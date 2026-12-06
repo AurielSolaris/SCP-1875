@@ -22,7 +22,7 @@ Linux hardware and runtime snapshot captured on 2026-12-06. This is the laptop u
 
 ### NVIDIA is disabled
 
-The owner disabled the NVIDIA discrete GPU because its Linux driver was buggy with that adapter on this laptop. In this snapshot, Linux enumerates only the Intel GPU, and neither `nvidia` nor `nouveau` is loaded. The kernel command line includes `module_blacklist=nouveau`. The disabled adapter's exact model could not be verified from this boot.
+The owner identified the discrete adapter as an NVIDIA RTX A500 Laptop GPU and disabled it for this snapshot because of driver issues on this laptop. Linux enumerated only the Intel GPU, and neither `nvidia` nor `nouveau` was loaded. The kernel command line included `module_blacklist=nouveau`. See [compute-only CUDA setup](cuda-inference.md) for using NVIDIA for Granite with Intel driving the display.
 
 ## Linux display stack
 

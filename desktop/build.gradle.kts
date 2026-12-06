@@ -15,7 +15,8 @@ tasks.processResources {
     from(rootProject.file("docs/logo/chess-ception-256.png")) { into("icons") }
 }
 tasks.test {
-    for (variable in listOf("CHESS_INFERENCE_TEST_MODEL", "CHESS_INFERENCE_LIBRARY", "CHESS_INFERENCE_TEST_WORKERS")) {
+    for (variable in listOf("CHESS_INFERENCE_TEST_MODEL", "CHESS_INFERENCE_LIBRARY", "CHESS_INFERENCE_TEST_WORKERS",
+        "CHESS_INFERENCE_BACKEND", "CUDA_VISIBLE_DEVICES")) {
         inputs.property(variable, providers.environmentVariable(variable).orElse(""))
     }
     if (providers.environmentVariable("CHESS_INFERENCE_TEST_MODEL").isPresent) {

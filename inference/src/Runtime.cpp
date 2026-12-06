@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 namespace scp {
@@ -104,6 +105,38 @@ struct Runtime::Impl {
         for (std::size_t i = 0; i < rope_frequency.size(); ++i)
             rope_frequency[i] = std::pow(static_cast<double>(config.theta), -2.0 * i / config.rotated);
         cached.reserve(config.context);
+        const auto* selection = std::getenv("CHESS_INFERENCE_BACKEND");
+        const std::string_view request = selection && *selection ? selection : "cpu";
+        require(request == "cpu" || request == "cuda" || request == "auto",
+                "CHESS_INFERENCE_BACKEND must be cpu, cuda, or auto");
+        if (scalar || request == "cpu") return;
+#ifdef SCP_ENABLE_CUDA
+        try {
+            const auto batch_activations = prefill_batch * std::max(config.width, config.feed_forward);
+            auto candidate = std::make_unique<CudaBackend>(batch_activations,
+                std::max(config.vocabulary, batch_activations));
+            auto upload = [&](const Tensor& matrix) {
+                candidate->upload(matrix.data, row_bytes(matrix.type, matrix.width) * matrix.rows);
+            };
+            for (const auto& layer : layers) {
+                for (const auto* matrix : {&layer.q, &layer.k, &layer.v, &layer.output, &layer.gate, &layer.up, &layer.down})
+                    upload(*matrix);
+            }
+            upload(output);
+            // Check that the selected GPU can execute the supplied device image before
+            // reporting CUDA available or committing to it for the session.
+            candidate->multiply(output.data, output.type, row_bytes(output.type, output.width), output.width,
+                                output.rows, x.data(), logits.data(), 1);
+            cuda = std::move(candidate);
+            backend = "CUDA";
+        } catch (const std::runtime_error& failure) {
+            if (request == "cuda") throw;
+            backend = std::string("CPU (CUDA unavailable: ") + failure.what() + ")";
+        }
+#else
+        if (request == "cuda") throw std::runtime_error("CUDA backend was not built. Enable SCP_ENABLE_CUDA in CMake.");
+        backend = "CPU (CUDA backend was not built)";
+#endif
     }
 
     Gguf file;
@@ -111,6 +144,10 @@ struct Runtime::Impl {
     Tokenizer tokenizer;
     Workers pool;
     bool simd;
+    std::string backend = "CPU";
+#ifdef SCP_ENABLE_CUDA
+    std::unique_ptr<CudaBackend> cuda;
+#endif
     Tensor embeddings, final_norm, output;
     std::vector<Layer> layers;
     std::vector<float> x, normalized, q, k, v, attended, projected, gate, up, logits;
@@ -141,6 +178,14 @@ struct Runtime::Impl {
     void matvec(const Tensor& weights, std::span<const float> input, std::span<float> out,
                 const std::atomic_bool& cancelled) {
         check_cancelled(cancelled);
+#ifdef SCP_ENABLE_CUDA
+        if (cuda) {
+            cuda->multiply(weights.data, weights.type, row_bytes(weights.type, weights.width), weights.width,
+                           weights.rows, input.data(), out.data(), 1);
+            check_cancelled(cancelled);
+            return;
+        }
+#endif
         pool.run(weights.rows, [&](std::size_t begin, std::size_t end) {
             for (std::size_t row = begin; row < end; ++row) {
                 if ((row & 63) == 0) check_cancelled(cancelled);
@@ -207,6 +252,14 @@ struct Runtime::Impl {
     void matvec_batch(const Tensor& weights, std::span<const float> input, std::span<float> out,
                       std::size_t batch, const std::atomic_bool& cancelled) {
         check_cancelled(cancelled);
+#ifdef SCP_ENABLE_CUDA
+        if (cuda) {
+            cuda->multiply(weights.data, weights.type, row_bytes(weights.type, weights.width), weights.width,
+                           weights.rows, input.data(), out.data(), batch);
+            check_cancelled(cancelled);
+            return;
+        }
+#endif
         pool.run(weights.rows, [&](std::size_t begin, std::size_t end) {
             // Each worker reuses one dequantized row across all tokens in the batch.
             thread_local std::vector<float> unpacked;
@@ -436,6 +489,7 @@ void Runtime::reset() {
 
 unsigned Runtime::threads() const { return impl_->pool.count(); }
 bool Runtime::avx2() const { return impl_->simd; }
+const std::string& Runtime::backend() const { return impl_->backend; }
 
 std::vector<Message> parse_context(std::string_view input) {
     require(input.size() <= (2U << 20), "Context JSON exceeds 2 MiB");

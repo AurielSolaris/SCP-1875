@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Inference.hpp"
+#include "CudaBackend.hpp"
 
 #include <condition_variable>
 #include <functional>
@@ -12,8 +13,6 @@
 
 namespace scp {
 using Json = nlohmann::json;
-
-enum class Weight : std::uint32_t { F32 = 0, F16 = 1, Q8_0 = 8, Q6_K = 14, BF16 = 30 };
 
 float half(std::uint16_t value);
 std::size_t row_bytes(Weight type, std::size_t width);

@@ -1,6 +1,6 @@
 # SCP-1875 CPU inference
 
-Chess Ception supports IBM Granite 4.2 3B and Granite 4.0 Micro as local dialogue models. The C++20 runtime reads GGUF directly and runs on the CPU without an inference-library dependency. Chess starts and plays normally when the model or native library is missing.
+Chess Ception supports IBM Granite 4.2 3B and Granite 4.0 Micro as local dialogue models. The C++20 runtime reads GGUF directly and runs on the CPU without an inference-library dependency. Chess starts and plays normally when the model or native library is missing. An [optional CUDA backend](docs/cuda-inference.md) offloads the packed matrix operations while the CPU retains the KV cache and attention.
 
 ## Model and build
 

@@ -33,17 +33,24 @@ internal object NativeInference {
         generateNative(handle, systemPrompt.encodeToByteArray(), context.encodeToByteArray(), maxTokens).decodeToString()
 
     fun cancel(handle: Long) = cancelNative(handle)
+    fun backend(handle: Long): String? = try {
+        backendNative(handle)
+    } catch (_: UnsatisfiedLinkError) {
+        null
+    }
     fun resetContext(handle: Long) = resetNative(handle)
     fun unloadModel(handle: Long) = unloadNative(handle)
 
     private external fun loadNative(path: ByteArray, workers: Int): Long
     private external fun generateNative(handle: Long, system: ByteArray, context: ByteArray, maxTokens: Int): ByteArray
     private external fun cancelNative(handle: Long)
+    private external fun backendNative(handle: Long): String
     private external fun resetNative(handle: Long)
     private external fun unloadNative(handle: Long)
 }
 
 internal interface DialogueEngine : AutoCloseable {
+    val backend: String? get() = null
     fun generate(prompt: String, context: String, maxTokens: Int): String
     fun cancel()
     fun reset()
@@ -53,6 +60,7 @@ internal class NativeDialogueEngine(path: String, workers: Int) : DialogueEngine
     private val handle = AtomicLong(NativeInference.loadModel(path, workers))
 
     private fun active(): Long = handle.get().also { check(it != 0L) { "Inference session is closed." } }
+    override val backend: String? get() = NativeInference.backend(active())
     override fun generate(prompt: String, context: String, maxTokens: Int) =
         NativeInference.generate(active(), prompt, context, maxTokens)
     override fun cancel() = NativeInference.cancel(active())

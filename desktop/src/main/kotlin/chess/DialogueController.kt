@@ -80,7 +80,7 @@ internal class DialogueController(
             engine = opened
             document = next
             isLoaded = true
-            status = "Granite is ready."
+            status = opened.backend?.let { "Granite is ready · $it" } ?: "Granite is ready."
         }
     }
 

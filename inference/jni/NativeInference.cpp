@@ -105,6 +105,13 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_chess_NativeInference_generateNativ
     });
 }
 
+extern "C" JNIEXPORT jstring JNICALL Java_chess_NativeInference_backendNative(JNIEnv* env, jobject, jlong handle) {
+    return call<jstring>(env, nullptr, [&] {
+        const auto session = lookup(handle);
+        return env->NewStringUTF(session->runtime.backend().c_str());
+    });
+}
+
 extern "C" JNIEXPORT void JNICALL Java_chess_NativeInference_cancelNative(JNIEnv* env, jobject, jlong handle) {
     call<int>(env, 0, [&] {
         const auto session = lookup(handle);

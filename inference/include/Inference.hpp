@@ -35,6 +35,7 @@ public:
     void reset();
     unsigned threads() const;
     bool avx2() const;
+    const std::string& backend() const;
 
 private:
     struct Impl;
