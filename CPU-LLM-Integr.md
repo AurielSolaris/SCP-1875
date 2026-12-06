@@ -25,7 +25,7 @@ export CHESS_INFERENCE_MODEL="$model_dir/granite-4.0-micro-Q6_K.gguf"
 ./gradlew :desktop:run
 ```
 
-Open **SCP dialogue**, select either GGUF, and click **Load model**. A worker count of zero picks half the detected logical CPUs capped at four. The text field accepts 1–64 workers for manual tuning. In a game the commentary panel is below the board on the left. Send a question or turn **Auto** on to react to the latest saved event. Automatic replies are opt-in for each application session and coalesce updates during generation. The full conversation and editable system prompt are on the dialogue page. `./gradlew :desktop:run` discovers the native library built in `inference/build`. If you built it elsewhere or launched the desktop app outside Gradle, set `CHESS_INFERENCE_LIBRARY` to the absolute path of the shared library.
+Open **SCP dialogue**, select either GGUF, and click **Load model**. The app reopens the configured model on subsequent launches. A worker count of zero picks half the detected logical CPUs capped at four. The text field accepts 1–64 workers for manual tuning. In a game the commentary panel is below the board on the left. Automatic commentary starts enabled and responds to the opponent's own moves. When several moves arrive during an inference call, commentary resumes with the latest opponent move. Use **Auto** to mute it. The full conversation and editable system prompt are on the dialogue page. `./gradlew :desktop:run` discovers the native library built in `inference/build`. If you built it elsewhere or launched the desktop app outside Gradle, set `CHESS_INFERENCE_LIBRARY` to the absolute path of the shared library.
 
 ## Runtime and dialogue
 

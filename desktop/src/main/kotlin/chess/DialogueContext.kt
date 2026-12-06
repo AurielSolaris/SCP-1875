@@ -9,7 +9,7 @@ internal const val DIALOGUE_EVENT_LIMIT = 24
 internal enum class DialogueEvent(val wireName: String) {
     STARTED("game_started"), MOVE("move_played"), CAPTURE("piece_captured"), CHECK("check_detected"),
     MATE("checkmate"), DRAW("draw"), ILLEGAL("illegal_move_attempted"), ANOMALOUS("anomalous_move_detected"),
-    FINISHED("game_finished"), MESSAGE("player_message"),
+    FINISHED("game_finished"), MESSAGE("player_message"), COMMENTARY("engine_commentary"),
 }
 
 internal data class Reply(val dialogue: String, val mood: String, val reaction: String) {
@@ -70,6 +70,7 @@ internal fun chessDialogueEvents(previous: Game?, saved: Game): List<JsonObject>
         val before = positions[ply - 1]
         val captured = before.capturedPiece(move)
         val detail = buildJsonObject {
+            put("actor", if (before.white == saved.humanWhite) "human" else "engine")
             putJsonObject("move") {
                 put("uci", move.toString())
                 put("san", san(before, move, position))
@@ -89,6 +90,16 @@ internal fun chessDialogueEvents(previous: Game?, saved: Game): List<JsonObject>
         }
         add(chessEvent(DialogueEvent.FINISHED, saved, ply, position, detail))
     }
+}
+
+internal data class EngineCommentaryMove(val ply: Int, val san: String, val event: JsonObject)
+
+internal fun latestEngineMove(events: List<JsonObject>): EngineCommentaryMove? {
+    val event = events.lastOrNull {
+        it["event"] == JsonPrimitive(DialogueEvent.MOVE.wireName) && it["actor"] == JsonPrimitive("engine")
+    } ?: return null
+    return EngineCommentaryMove(event.getValue("ply").jsonPrimitive.int,
+        event.getValue("move").jsonObject.getValue("san").jsonPrimitive.content, event)
 }
 
 internal fun rejectedDialogueEvent(attempt: MoveAttempt) = buildJsonObject {
@@ -134,12 +145,22 @@ internal data class DialogueMemory(
 
 internal fun dialogueContext(
     text: String, player: String, game: Game?, events: List<JsonObject>, memory: DialogueMemory,
+    commentaryMove: EngineCommentaryMove? = null,
 ): String = buildJsonObject {
     put("version", DIALOGUE_CONTEXT_VERSION)
     putJsonArray("messages") {
         fun message(role: String, content: String) = buildJsonObject {
             put("role", role)
             put("content", content)
+        }
+        if (commentaryMove != null) {
+            add(message("user", buildJsonObject {
+                put("version", DIALOGUE_CONTEXT_VERSION)
+                put("event", DialogueEvent.COMMENTARY.wireName)
+                put("message", text)
+                put("commentary_move", commentaryMove.event)
+            }.toString()))
+            return@putJsonArray
         }
         for (turn in memory.exchanges) {
             add(message("user", turn.question))

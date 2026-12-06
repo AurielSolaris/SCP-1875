@@ -31,6 +31,7 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +98,16 @@ private data class WorkspaceData(
     val dialogueStorage: DialogueStorage,
 )
 
-fun main() = application {
+fun main() {
+    // Keep XWayland's render surface in sync with compositor-driven window resizes.
+    if (System.getProperty("os.name").startsWith("Linux") && !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() &&
+        System.getProperty("skiko.renderApi").isNullOrBlank() && System.getenv("SKIKO_RENDER_API").isNullOrBlank()) {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+    }
+    launchDesktop()
+}
+
+private fun launchDesktop() = application {
     val opened by produceState<Result<WorkspaceData>?>(null) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -110,7 +120,7 @@ fun main() = application {
         }
     }
     Window(onCloseRequest = ::exitApplication, title = "Chess Ception", icon = appIcon(),
-        state = rememberWindowState(width = 1100.dp, height = 820.dp)) {
+        state = rememberWindowState(placement = WindowPlacement.Maximized, width = 1100.dp, height = 820.dp)) {
         SideEffect { window.minimumSize = Dimension(850, 710) }
         MaterialTheme(colors = darkColors(primary = Mint, background = Background, surface = Panel,
             onPrimary = Background, onSurface = Ink, onBackground = Ink, error = Color(0xFFFFAAA0)),
@@ -139,8 +149,8 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
     DisposableEffect(dialogue) { onDispose { dialogue.close() } }
     var dialogueEvents by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var dialogueBack by remember { mutableStateOf(Screen.HOME) }
-    var automaticCommentary by remember { mutableStateOf(false) }
-    var lastCommentaryEvent by remember { mutableStateOf<JsonObject?>(null) }
+    LaunchedEffect(dialogue) { dialogue.initialize() }
+    var automaticCommentary by remember { mutableStateOf(true) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var exportError by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -180,6 +190,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
     var savingGame by remember { mutableStateOf(false) }
     var attemptNotice by remember { mutableStateOf<String?>(null) }
     var active by remember { mutableStateOf(games.firstOrNull { !it.imported && it.result == null }) }
+    var lastCommentaryPly by remember(active?.id) { mutableIntStateOf(0) }
     var replay by remember { mutableStateOf<Game?>(null) }
     var replayPly by remember { mutableStateOf(0) }
     val detectedEngine = remember { detectStockfish() }
@@ -331,13 +342,15 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
     val commentaryEvents = remember(dialogueEvents, commentaryGame?.id) {
         commentaryGame?.let { game -> dialogueEvents.filter { it["game_id"] == JsonPrimitive(game.id) } }.orEmpty()
     }
-    val latestCommentaryEvent = commentaryEvents.lastOrNull()
-    LaunchedEffect(screen, latestCommentaryEvent, automaticCommentary, dialogue.isLoaded, dialogue.busy) {
+    val latestEngineMove = latestEngineMove(commentaryEvents)
+    LaunchedEffect(screen, commentaryGame?.id, latestEngineMove, automaticCommentary, dialogue.isLoaded, dialogue.busy) {
         val game = commentaryGame ?: return@LaunchedEffect
-        if (screen == Screen.BOARD && automaticCommentary && dialogue.isLoaded && !dialogue.busy &&
-            latestCommentaryEvent != null && latestCommentaryEvent != lastCommentaryEvent) {
-            lastCommentaryEvent = latestCommentaryEvent
-            dialogue.respond("Comment briefly on the latest chess event.", game.humanSource, game, commentaryEvents)
+        val move = latestEngineMove ?: return@LaunchedEffect
+        if (screen == Screen.BOARD && automaticCommentary && dialogue.isLoaded && !dialogue.busy && move.ply > lastCommentaryPly) {
+            lastCommentaryPly = move.ply
+            dialogue.respond("I played ${move.san}. Give the player one short, warm, mischievous quip about that move. " +
+                "Use first person, keep the chess facts accurate, and end with a complete sentence.",
+                game.humanSource, game, commentaryEvents, commentaryMove = move)
         }
     }
     val ply = if (replay == null) shown?.moves?.size ?: 0 else replayPly
@@ -353,7 +366,6 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
     fun openDialogue() {
         dialogueBack = screen
         screen = Screen.DIALOGUE
-        dialogue.enter()
     }
 
     fun observeDialogue(event: () -> List<JsonObject>) {
@@ -679,8 +691,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                         if (commentaryGame != null) {
                             Spacer(Modifier.height(8.dp))
                             BoardCommentary(dialogue, commentaryGame, commentaryEvents, automaticCommentary,
-                                onAutomaticChange = { automaticCommentary = it }, onSettings = ::openDialogue,
-                                onSend = { lastCommentaryEvent = latestCommentaryEvent })
+                                onAutomaticChange = { automaticCommentary = it }, onSettings = ::openDialogue)
                         }
                     }
                 }

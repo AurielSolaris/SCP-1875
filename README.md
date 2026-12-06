@@ -24,7 +24,7 @@ Click a piece and a highlighted destination to move. With **Move hints** enabled
 
 ## SCP-1875 commentary
 
-The optional dialogue runtime runs IBM Granite 4.2 3B or Granite 4.0 Micro in Q6_K locally on the CPU. During a game, the commentary panel sits below the board on the left. Ask about the current position there or toggle **Auto** to receive reactions to new game events. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
+The optional dialogue runtime runs IBM Granite 4.2 3B or Granite 4.0 Micro in Q6_K locally on the CPU. Once configured, the app restores the saved model at launch. The panel below the board automatically gives SCP-1875’s playful take after each opponent move. Use **Auto** to mute it or ask about the position yourself. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
 
 Chess runs with the normal JDK 21 setup. Build the optional native library once in `inference/build` and the Gradle launcher finds it automatically. Select your GGUF file on the dialogue page. [Build, model setup, and verification](CPU-LLM-Integr.md)
 

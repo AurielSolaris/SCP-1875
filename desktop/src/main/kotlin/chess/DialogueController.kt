@@ -42,38 +42,45 @@ internal class DialogueController(
     private var cancelled = false
     private var generationJob: Job? = null
 
-    fun enter() {
+    fun initialize() {
         if (initialized) return
         action("Reading dialogue settings…") {
             document = withContext(Dispatchers.IO) { storage.load() }
             initialized = true
             status = null
+            if (document.settings.modelPath.isNotBlank()) {
+                status = "Loading saved Granite model…"
+                installModel(document, saveSettings = false)
+            }
         }
     }
 
     fun load(settings: DialogueSettings) {
         if (!initialized || settings.modelPath.isBlank() || settings.prompt.isBlank() || settings.workers !in 0..64) return
         action("Loading Granite…") {
-            val next = document.copy(settings = settings)
-            val opened = withContext(NonCancellable + Dispatchers.IO) {
-                val candidate = openEngine(settings.modelPath, settings.workers)
-                try {
-                    storage.save(next)
-                    candidate
-                } catch (failure: Throwable) {
-                    candidate.close()
-                    throw failure
-                }
+            installModel(document.copy(settings = settings), saveSettings = true)
+        }
+    }
+
+    private suspend fun installModel(next: DialogueDocument, saveSettings: Boolean) {
+        val opened = withContext(NonCancellable + Dispatchers.IO) {
+            val candidate = openEngine(next.settings.modelPath, next.settings.workers)
+            try {
+                if (saveSettings) storage.save(next)
+                candidate
+            } catch (failure: Throwable) {
+                candidate.close()
+                throw failure
             }
-            if (closed) {
-                opened.close()
-            } else {
-                engine?.close()
-                engine = opened
-                document = next
-                isLoaded = true
-                status = "Granite is ready."
-            }
+        }
+        if (closed) {
+            opened.close()
+        } else {
+            engine?.close()
+            engine = opened
+            document = next
+            isLoaded = true
+            status = "Granite is ready."
         }
     }
 
@@ -87,7 +94,8 @@ internal class DialogueController(
         }
     }
 
-    fun respond(text: String, player: String, game: Game?, events: List<JsonObject>) {
+    fun respond(text: String, player: String, game: Game?, events: List<JsonObject>,
+                commentaryMove: EngineCommentaryMove? = null) {
         val active = engine ?: return
         if (text.isBlank()) return
         generationJob = action("Generating dialogue…") {
@@ -97,7 +105,7 @@ internal class DialogueController(
                 val memory = document.profile(player)
                 val prompt = document.settings.prompt
                 val reply = withContext(Dispatchers.Default) {
-                    val context = dialogueContext(text, player, game, events, memory)
+                    val context = dialogueContext(text, player, game, events, memory, commentaryMove)
                     currentCoroutineContext().ensureActive()
                     readReply(active.generate(prompt, context, 96))
                 }
@@ -105,7 +113,8 @@ internal class DialogueController(
                     status = "Generation cancelled."
                     return@action
                 }
-                val next = document.withProfile(player, memory.append(text, reply, events))
+                val question = commentaryMove?.let { "Engine move · ${it.san}" } ?: text
+                val next = document.withProfile(player, memory.append(question, reply, events))
                 withContext(Dispatchers.IO) { storage.save(next) }
                 document = next
                 if (game != null) latestGameReply = game.id to reply

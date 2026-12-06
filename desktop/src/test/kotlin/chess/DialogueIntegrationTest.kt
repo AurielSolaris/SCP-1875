@@ -24,6 +24,7 @@ class DialogueIntegrationTest {
         assertEquals(listOf("game_started", "move_played"), events.map { it.getValue("event").jsonPrimitive.content })
         assertEquals("e4", events.last().getValue("move").jsonObject.getValue("san").jsonPrimitive.content)
         val storage = DialogueStorage(folder.root.toPath().resolve("dialogue.json"))
+        storage.save(DialogueDocument(DialogueSettings(modelPath = "")))
         var sentContext = ""
         var output = """{"dialogue":"No","mood":"unknown","reaction":"reply"}"""
         var released = false
@@ -38,7 +39,7 @@ class DialogueIntegrationTest {
             override fun close() { released = true }
         }
         DialogueController(storage, this) { _, _ -> engine }.use { controller ->
-            controller.enter()
+            controller.initialize()
             waitForIdle(controller)
             assertFalse(controller.isLoaded)
             controller.load(DialogueSettings("model.gguf"))
@@ -92,11 +93,59 @@ class DialogueIntegrationTest {
     }
 
     @Test
+    fun commentaryTargetsTheLatestEngineMoveEvenWhenTheHumanMovesAgain() {
+        val start = Game(id = 17)
+        val first = start.copy(moves = listOf(Move(52, 36)))
+        val second = first.copy(moves = first.moves + Move(12, 28))
+        val third = second.copy(moves = second.moves + Move(62, 45))
+        val humanMove = chessDialogueEvents(start, first)
+        assertNull(latestEngineMove(humanMove))
+        val events = humanMove + chessDialogueEvents(first, second) + chessDialogueEvents(second, third)
+        val commentary = checkNotNull(latestEngineMove(events))
+        assertEquals(2, commentary.ply)
+        assertEquals("e5", commentary.san)
+        val context = dialogueContext("A quip about your move.", start.humanSource, third, events, DialogueMemory(), commentary)
+        val message = Json.parseToJsonElement(context).jsonObject.getValue("messages").jsonArray.single().jsonObject
+        val event = Json.parseToJsonElement(message.getValue("content").jsonPrimitive.content).jsonObject
+        assertEquals("engine_commentary", event.getValue("event").jsonPrimitive.content)
+        assertEquals(commentary.event, event.getValue("commentary_move").jsonObject)
+
+        val blackPlayer = start.copy(humanWhite = false)
+        val engineOpening = chessDialogueEvents(blackPlayer, first.copy(humanWhite = false))
+        assertEquals("e4", latestEngineMove(engineOpening)?.san)
+    }
+
+    @Test
+    fun restoresSavedGraniteAndUpdatesOnlyTheFormerDefaultPrompt() = runBlocking {
+        val storage = DialogueStorage(folder.root.toPath().resolve("dialogue.json"))
+        storage.save(DialogueDocument(DialogueSettings("saved.gguf", 3, LEGACY_DIALOGUE_PROMPT)))
+        val engine = object : DialogueEngine {
+            override fun generate(prompt: String, context: String, maxTokens: Int): String = error("Unexpected generation")
+            override fun cancel() {}
+            override fun reset() {}
+            override fun close() {}
+        }
+        DialogueController(storage, this) { model, workers ->
+            assertEquals("saved.gguf", model)
+            assertEquals(3, workers)
+            engine
+        }.use { controller ->
+            controller.initialize()
+            waitForIdle(controller)
+            assertTrue(controller.isLoaded)
+            assertEquals(DEFAULT_DIALOGUE_PROMPT, controller.document.settings.prompt)
+            controller.savePrompt("My customized prompt")
+            waitForIdle(controller)
+        }
+        assertEquals("My customized prompt", storage.load().settings.prompt)
+    }
+
+    @Test
     fun unreadableMemoryIsPreserved() = runBlocking {
         val file = folder.root.toPath().resolve("dialogue.json")
         Files.writeString(file, """{"version":99}""")
         DialogueController(DialogueStorage(file), this) { _, _ -> error("Must not open") }.use { controller ->
-            controller.enter()
+            controller.initialize()
             waitForIdle(controller)
             assertTrue(controller.failed)
             controller.savePrompt("Do not overwrite")

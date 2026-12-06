@@ -28,7 +28,6 @@ internal fun BoardCommentary(
     automatic: Boolean,
     onAutomaticChange: (Boolean) -> Unit,
     onSettings: () -> Unit,
-    onSend: () -> Unit,
 ) {
     val reply = controller.latestGameReply?.takeIf { it.first == game.id }?.second
     var message by remember(game.id) { mutableStateOf("") }
@@ -52,10 +51,11 @@ internal fun BoardCommentary(
             }
         }
         val text = when {
+            !controller.isLoaded && controller.busy -> controller.status.orEmpty()
             !controller.isLoaded -> "Load Granite to enable commentary."
             controller.generating -> "Generating commentary…"
             controller.failed -> controller.status.orEmpty()
-            else -> reply?.dialogue ?: "Ask about this position or turn on auto commentary."
+            else -> reply?.dialogue ?: if (automatic) "I’ll have a word after my move." else "Ask about this position."
         }
         Text(text, modifier = Modifier.heightIn(min = 21.dp, max = 38.dp),
             color = if (controller.failed && controller.isLoaded) MaterialTheme.colors.error else Muted,
@@ -68,7 +68,6 @@ internal fun BoardCommentary(
                 if (controller.generating) TextButton(controller::cancel) { Text("Cancel") }
                 else TextButton({
                     pending = true
-                    onSend()
                     controller.respond(message.trim(), game.humanSource, game, events)
                 }, enabled = !controller.busy && message.isNotBlank()) { Text("Send") }
             }
