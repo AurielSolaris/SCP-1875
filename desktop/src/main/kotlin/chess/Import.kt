@@ -1,0 +1,242 @@
+package chess
+
+import java.io.PushbackReader
+import java.io.Reader
+
+private val pgnToken = Regex("""\{[^}]*}|;[^\r\n]*|(?m:^%[^\r\n]*)|\[[A-Za-z0-9_]+\s+"(?:\\.|[^"\\\r\n])*"\s*]|[()]|\$\d+|[^\s{}();\[\]\$]+""")
+private val pgnTag = Regex("""\[([A-Za-z0-9_]+)\s+"((?:\\.|[^"\\\r\n])*)"\s*]""")
+private val moveNumber = Regex("""^\d+\.+""")
+private val notationSuffix = Regex("""[+#?!]+$""")
+private val destinationPattern = Regex("[a-h][1-8]")
+private val pgnResults = setOf("1-0", "0-1", "1/2-1/2", "*")
+
+internal fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
+    val input = text.removePrefix("\uFEFF")
+    val games = mutableListOf<Game>()
+    val tags = mutableMapOf<String, String>()
+    val moves = mutableListOf<Move>()
+    var position = Position()
+    var variationDepth = 0
+    var previousEnd = 0
+
+    fun fail(message: String): Nothing = throw IllegalArgumentException("PGN game ${games.size + 1}: $message")
+    fun finish(result: String) {
+        if (moves.isEmpty()) {
+            if (onEmptyGame == null) fail("No moves to import.")
+            onEmptyGame()
+            tags.clear()
+            return
+        }
+        if (tags["Result"]?.let { it != result } == true) fail("Result tag does not match the movetext.")
+        val score = if (result == "1/2-1/2") "½-½" else result
+        games += Game(
+            opponent = tags["Black"]?.takeUnless(String::isBlank) ?: "Unknown Black",
+            humanSource = tags["White"]?.takeUnless(String::isBlank) ?: "Unknown White",
+            moves = moves.toList(),
+            result = if (result == "*") null else "$score · Imported result",
+            imported = true,
+            datasetUsername = normalizedUsername(tags["DatasetUsername"].orEmpty()),
+        )
+        position = Position()
+        tags.clear()
+        moves.clear()
+    }
+
+    for (match in pgnToken.findAll(input)) {
+        if ((previousEnd until match.range.first).any { !input[it].isWhitespace() }) {
+            fail("Malformed comment, tag, or annotation.")
+        }
+        previousEnd = match.range.last + 1
+        val token = match.value
+        when (token.first()) {
+            '{', ';', '%', '$' -> continue
+            '(' -> { variationDepth++; continue }
+            ')' -> {
+                if (variationDepth == 0) fail("Unexpected variation ending.")
+                variationDepth--
+                continue
+            }
+        }
+        if (variationDepth > 0) continue
+        if (token.startsWith('[')) {
+            if (moves.isNotEmpty()) fail("Missing result marker before the next game.")
+            val tag = pgnTag.matchEntire(token) ?: fail("Malformed tag.")
+            val key = tag.groupValues[1]
+            val value = Regex("""\\(["\\])""").replace(tag.groupValues[2]) { it.groupValues[1] }
+            if ((key == "SetUp" && value == "1") || (key == "FEN" && value != Position().fen(0)) ||
+                (key == "Variant" && value.lowercase() !in setOf("standard", "chess", "normal"))) {
+                fail("Only standard chess games starting from the initial position are supported.")
+            }
+            tags[key] = value
+            continue
+        }
+
+        val notation = token.replace(moveNumber, "").replace(notationSuffix, "").replace('0', 'O')
+        val result = token.replace(moveNumber, "")
+        if (result in pgnResults) {
+            finish(result)
+            continue
+        }
+        if (notation.isEmpty() || notation == "e.p.") continue
+        val legal = StandardRules.candidates(position)
+        val destination = destinationPattern.findAll(notation).lastOrNull()?.value
+        val move = legal.singleOrNull {
+            (destination == null || square(it.to) == destination) &&
+                san(position, it, next = null, candidates = legal) == notation
+        } ?: fail("Unsupported or illegal move $token at ply ${moves.size + 1}.")
+        moves += move
+        position = StandardRules.apply(position, move)
+    }
+    if ((previousEnd until input.length).any { !input[it].isWhitespace() } || variationDepth != 0) {
+        fail("Incomplete comment, tag, or variation.")
+    }
+    if (moves.isNotEmpty() || tags.isNotEmpty()) fail("Missing game result marker.")
+    require(onEmptyGame != null || games.isNotEmpty()) { "The file contains no games." }
+    return games
+}
+
+
+internal fun normalizedUsername(value: String) = value.trim().lowercase()
+
+internal data class ParsedImport(val games: List<Game>, val skipped: Int)
+
+internal fun scopeImport(games: List<Game>, username: String): ParsedImport {
+    val key = normalizedUsername(username)
+    val scoped = games.mapNotNull { game ->
+        val player = key.ifEmpty { game.datasetUsername }
+        game.copy(datasetUsername = player).takeIf {
+            player.isEmpty() || player == normalizedUsername(game.humanSource) ||
+                player == normalizedUsername(game.opponent)
+        }
+    }
+    return ParsedImport(scoped, games.size - scoped.size)
+}
+
+internal fun readGameCsv(reader: Reader, username: String): ParsedImport {
+    val rows = csvRecords(reader).iterator()
+    require(rows.hasNext()) { "The CSV file is empty." }
+    val columns = rows.next().map { it.removePrefix("\uFEFF").trim().lowercase() }
+    require(columns.distinct().size == columns.size) { "The CSV has duplicate column names." }
+    val hasPgn = "pgn" in columns
+    require(hasPgn || "uci_moves" in columns) { "The CSV must have a pgn or uci_moves column." }
+    val games = mutableListOf<Game>()
+    var skipped = 0
+    var line = 1
+    while (rows.hasNext()) {
+        val row = rows.next()
+        line++
+        if (row.all(String::isBlank)) continue
+        require(row.size == columns.size) { "CSV record $line has the wrong number of fields." }
+        val values = columns.zip(row).toMap()
+        val rules = values["rules"].orEmpty().trim().lowercase()
+        val pgn = values["pgn"].orEmpty()
+        val standard = rules in setOf("", "chess", "standard", "normal")
+        if (!standard || (hasPgn && pgn.isBlank()) || (!hasPgn && values["uci_moves"].isNullOrBlank())) {
+            skipped++
+            continue
+        }
+        try {
+            val parsed = if (hasPgn) {
+                // The rules column can still label a custom starting position as chess.
+                if (pgn.lineSequence().any { tag ->
+                        val line = tag.trimStart()
+                        val fields = if (line.startsWith("[SetUp") || line.startsWith("[FEN"))
+                            pgnTag.matchEntire(line.trimEnd())?.groupValues else null
+                        fields != null && (fields[1] == "SetUp" && fields[2] == "1" ||
+                            fields[1] == "FEN" && fields[2] != Position().fen(0))
+                    }) {
+                    skipped++
+                    continue
+                }
+                readPgn(pgn) { skipped++ }
+            } else {
+                listOf(readUciGame(values))
+            }
+            val scoped = scopeImport(parsed, username)
+            games += scoped.games
+            skipped += scoped.skipped
+        } catch (failure: IllegalArgumentException) {
+            throw IllegalArgumentException("CSV record $line: ${failure.message}", failure)
+        }
+    }
+    return ParsedImport(games, skipped)
+}
+
+private fun readUciGame(values: Map<String, String>): Game {
+    var position = Position()
+    val moves = values.getValue("uci_moves").trim().split(Regex("\\s+")).mapIndexed { index, notation ->
+        val move = StandardRules.candidates(position).singleOrNull { it.toString() == notation }
+            ?: throw IllegalArgumentException("Illegal UCI move $notation at ply ${index + 1}.")
+        position = StandardRules.apply(position, move)
+        move
+    }
+    val rawResult = values["result"].orEmpty().ifBlank { "*" }
+    require(rawResult in pgnResults) { "Unsupported result $rawResult." }
+    val score = if (rawResult == "1/2-1/2") "½-½" else rawResult
+    val termination = values["termination"].orEmpty().ifBlank { "Imported result" }
+    return Game(
+        humanSource = values["human_source"].orEmpty().ifBlank { "Unknown player" },
+        opponent = values["opponent"].orEmpty().ifBlank { "Unknown opponent" },
+        humanWhite = values["human_side"]?.lowercase() != "black",
+        result = if (score == "*") null else "$score · $termination",
+        moves = moves,
+        difficulty = Difficulty.entries.firstOrNull { it.label.equals(values["difficulty"], true) }
+            ?: Difficulty.STANDARD,
+        imported = true,
+        datasetUsername = if (values["imported"] == "true") normalizedUsername(values["dataset_username"].orEmpty()) else "",
+    )
+}
+
+private fun csvRecords(reader: Reader): Sequence<List<String>> = sequence {
+    val input = PushbackReader(reader.buffered())
+    val first = input.read()
+    if (first != -1 && first != '\uFEFF'.code) input.unread(first)
+    var row = mutableListOf<String>()
+    val field = StringBuilder()
+    var quoted = false
+    var closedQuote = false
+    while (true) {
+        val code = input.read()
+        if (code == -1) break
+        val char = code.toChar()
+        if (quoted) {
+            if (char != '"') {
+                field.append(char)
+                continue
+            }
+            val following = input.read()
+            if (following == '"'.code) {
+                field.append('"')
+                continue
+            }
+            if (following != -1) input.unread(following)
+            quoted = false
+            closedQuote = true
+            continue
+        }
+        when (char) {
+            '"' -> {
+                require(field.isEmpty() && !closedQuote) { "Unexpected quote in CSV field." }
+                quoted = true
+            }
+            ',', '\r', '\n' -> {
+                row.add(field.toString())
+                field.clear()
+                closedQuote = false
+                if (char == ',') continue
+                if (char == '\r') {
+                    val following = input.read()
+                    if (following != -1 && following != '\n'.code) input.unread(following)
+                }
+                yield(row)
+                row = mutableListOf()
+            }
+            else -> {
+                require(!closedQuote) { "Unexpected character after quoted CSV field." }
+                field.append(char)
+            }
+        }
+    }
+    require(!quoted) { "The CSV ends inside a quoted field." }
+    if (field.isNotEmpty() || closedQuote || row.isNotEmpty()) yield(row + field.toString())
+}
