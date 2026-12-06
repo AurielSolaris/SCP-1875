@@ -23,6 +23,7 @@ def main():
     examples = [
         "The knight moved. Ελληνικά ♞\n",
         "I won't castle... 123456\r\n\t  ",
+        " I'LL play 123456789 [INST]",
         "囲碁とチェス 👩🏽‍💻",
         " <|end_of_text|>\n",
         "def f(x):\n    return x + 2\n",
@@ -34,21 +35,22 @@ def main():
         assert run("detokenize", json.dumps(tokens)) == text, repr(text)
 
     messages = [
-        {"role": "user", "content": "I played e4."},
+        {"role": "user", "content": "\n I played e4."},
         {"role": "assistant", "content": '{"dialogue":"A central pawn.","mood":"calm","reaction":"observation"}'},
         {"role": "user", "content": "What do you see?"},
     ]
     system = "You are SCP-1875."
-    template = Environment().from_string((args.reference / "chat_template.jinja").read_text(encoding="utf-8"))
+    template = Environment(trim_blocks=True, lstrip_blocks=True).from_string((args.reference / "chat_template.jinja").read_text(encoding="utf-8"))
     rendered = template.render(
         messages=[{"role": "system", "content": system}] + messages,
         add_generation_prompt=True,
+        enable_thinking=False,
     )
     context = {"version": 1, "system": system, "messages": messages}
     assert json.loads(run("chat-tokens", json.dumps(context))) == tokenizer.encode(
         rendered, add_special_tokens=False
     ).ids
-    print("Six tokenizer round trips and the official multi-turn chat template match.")
+    print("Tokenizer round trips and the official multi-turn chat template match.")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,8 @@ namespace scp {
 namespace {
 constexpr std::string_view dbrx_pattern =
     R"((?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
+constexpr std::string_view gpt2_pattern =
+    R"('(?:s|t|re|ve|m|ll|d)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+)";
 
 std::string utf8(unsigned codepoint) {
     if (codepoint < 128) return std::string(1, static_cast<char>(codepoint));
@@ -25,10 +27,10 @@ constexpr auto end = std::numeric_limits<std::size_t>::max();
 } // namespace
 
 struct Tokenizer::Pattern {
-    Pattern() {
+    explicit Pattern(std::string_view regex) {
         int error;
         PCRE2_SIZE offset;
-        code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(dbrx_pattern.data()), dbrx_pattern.size(),
+        code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(regex.data()), regex.size(),
                             PCRE2_UTF | PCRE2_UCP, &error, &offset, nullptr);
         require(code != nullptr, "Could not compile Granite pre-tokenizer");
     }
@@ -36,14 +38,20 @@ struct Tokenizer::Pattern {
     pcre2_code* code{};
 };
 
-Tokenizer::Tokenizer(const Json& meta) : pattern_(std::make_unique<Pattern>()) {
-    require(meta.value("tokenizer.ggml.model", "") == "gpt2" && meta.value("tokenizer.ggml.pre", "") == "dbrx",
-            "Expected Granite's DBRX byte-level BPE tokenizer");
-    require(!meta.value("tokenizer.ggml.add_bos_token", true), "Unexpected Granite BOS policy");
+Tokenizer::Tokenizer(const Json& meta) {
+    const auto pre = meta.value("tokenizer.ggml.pre", "");
+    require(meta.value("tokenizer.ggml.model", "") == "gpt2" && (pre == "dbrx" || pre == "granite-docling"),
+            "Unsupported Granite tokenizer. Use Granite 4.0 Micro or Granite 4.2 3B.");
+    im_chat_ = pre == "granite-docling";
+    pattern_ = std::make_unique<Pattern>(im_chat_ ? gpt2_pattern : dbrx_pattern);
+    require(!meta.value("tokenizer.ggml.add_bos_token", !im_chat_), "Unexpected Granite BOS policy");
     const auto templ = meta.at("tokenizer.chat_template").get<std::string>();
-    require(templ.find("<|start_of_role|>system<|end_of_role|>") != std::string::npos &&
-            templ.find("<|start_of_role|>assistant<|end_of_role|>") != std::string::npos &&
-            templ.find("<|end_of_text|>") != std::string::npos, "Incompatible Granite chat template");
+    const auto has = [&](std::string_view marker) { return templ.find(marker) != std::string::npos; };
+    require(im_chat_ ? (has("<|im_start|>system") && has("<|im_start|>assistant") &&
+                        has("<|im_end|>") && has("<think></think>"))
+                     : (has("<|start_of_role|>system<|end_of_role|>") &&
+                        has("<|start_of_role|>assistant<|end_of_role|>") && has("<|end_of_text|>")),
+            "Incompatible Granite chat template");
 
     const auto& vocab = meta.at("tokenizer.ggml.tokens");
     types_ = meta.at("tokenizer.ggml.token_type").get<std::vector<int>>();
@@ -93,11 +101,17 @@ Tokenizer::Tokenizer(const Json& meta) : pattern_(std::make_unique<Pattern>()) {
         require(a != ids_.end() && b != ids_.end() && target != ids_.end(), "Merge references unknown token");
         merges_.try_emplace(pair_key(a->second, b->second), rank, target->second);
     }
-    role_start_ = ids_.at("<|start_of_role|>");
-    role_end_ = ids_.at("<|end_of_role|>");
+    role_start_ = ids_.at(im_chat_ ? "<|im_start|>" : "<|start_of_role|>");
+    if (!im_chat_) role_end_ = ids_.at("<|end_of_role|>");
     eos_ = meta.at("tokenizer.ggml.eos_token_id").get<std::uint32_t>();
-    require(eos_ == ids_.at("<|end_of_text|>") && !normal(eos_) && !normal(role_start_) && !normal(role_end_),
+    require(eos_ == ids_.at(im_chat_ ? "<|im_end|>" : "<|end_of_text|>") &&
+            !normal(eos_) && !normal(role_start_) && (im_chat_ || !normal(role_end_)),
             "Unexpected Granite special tokens");
+    if (im_chat_) {
+        think_open_ = ids_.at("<think>");
+        think_close_ = ids_.at("</think>");
+        require(!normal(think_open_) && !normal(think_close_), "Unexpected Granite thinking markers");
+    }
     std::sort(special_.begin(), special_.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
 }
 
@@ -175,7 +189,8 @@ std::vector<std::uint32_t> Tokenizer::encode(std::string_view text, bool special
         return tokens;
     }
     std::size_t from = 0;
-    for (std::size_t i = text.find('<'); i != std::string_view::npos; i = text.find('<', i + 1)) {
+    for (std::size_t i = text.find_first_of("<["); i != std::string_view::npos;
+         i = text.find_first_of("<[", i + 1)) {
         const auto found = std::find_if(special_.begin(), special_.end(),
             [&](const auto& marker) { return !marker.first.empty() && text.substr(i).starts_with(marker.first); });
         if (found == special_.end()) continue;
@@ -206,12 +221,31 @@ std::vector<std::uint32_t> Tokenizer::chat(std::string_view system, std::span<co
     };
     auto role = [&](std::string_view name) {
         tokens.push_back(role_start_);
-        text(name);
-        tokens.push_back(role_end_);
+        if (im_chat_) text(std::string(name) + "\n");
+        else {
+            text(name);
+            tokens.push_back(role_end_);
+        }
+    };
+    auto no_thinking = [&] {
+        tokens.push_back(think_open_);
+        tokens.push_back(think_close_);
     };
     auto turn = [&](std::string_view name, std::string_view content) {
-        role(name);
-        text(content);
+        if (im_chat_ && name != "assistant") {
+            tokens.push_back(role_start_);
+            text(std::string(name) + "\n" + std::string(content));
+        } else {
+            role(name);
+            if (im_chat_) {
+                no_thinking();
+                constexpr std::string_view whitespace = " \t\r\n\f\v";
+                const auto first = content.find_first_not_of(whitespace);
+                content = first == std::string_view::npos ? std::string_view{} :
+                    content.substr(first, content.find_last_not_of(whitespace) - first + 1);
+            }
+            text(content);
+        }
         tokens.push_back(eos_);
         text("\n");
     };
@@ -221,6 +255,7 @@ std::vector<std::uint32_t> Tokenizer::chat(std::string_view system, std::span<co
         turn(message.role, message.text);
     }
     role("assistant");
+    if (im_chat_) no_thinking();
     return tokens;
 }
 } // namespace scp

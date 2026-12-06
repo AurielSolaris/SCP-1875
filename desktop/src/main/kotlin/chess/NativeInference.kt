@@ -10,8 +10,17 @@ internal object NativeInference {
     private fun ensureLoaded() {
         if (loaded) return
         val library = System.getProperty("chess.inference.library") ?: System.getenv("CHESS_INFERENCE_LIBRARY")
-        if (library.isNullOrBlank()) System.loadLibrary("chessception_inference")
-        else System.load(Path.of(library).toAbsolutePath().normalize().toString())
+        try {
+            if (library.isNullOrBlank()) System.loadLibrary("chessception_inference")
+            else System.load(Path.of(library).toAbsolutePath().normalize().toString())
+        } catch (failure: UnsatisfiedLinkError) {
+            val detail = if (library.isNullOrBlank()) {
+                "Build the native runtime in inference/build or set CHESS_INFERENCE_LIBRARY."
+            } else {
+                "Could not load the native library at $library. ${failure.message.orEmpty()}"
+            }
+            throw IllegalStateException(detail, failure)
+        }
         loaded = true
     }
 

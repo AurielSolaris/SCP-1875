@@ -1,10 +1,10 @@
 # SCP-1875 CPU inference
 
-Chess Ception can run IBM Granite 4.0 Micro as a local dialogue model. The C++20 runtime reads GGUF directly and runs on the CPU without an inference-library dependency. Chess starts and plays normally when the model or native library is missing.
+Chess Ception supports IBM Granite 4.2 3B and Granite 4.0 Micro as local dialogue models. The C++20 runtime reads GGUF directly and runs on the CPU without an inference-library dependency. Chess starts and plays normally when the model or native library is missing.
 
 ## Model and build
 
-Use IBM's instruction-tuned **Granite 4.0 Micro Q6_K**, file `granite-4.0-micro-Q6_K.gguf` at revision `55cded3`. The tested download is approximately 2.8 GB. IBM distributes the weights under Apache 2.0. The model is a separate download. [IBM checkpoint](https://huggingface.co/ibm-granite/granite-4.0-micro) · [IBM GGUF artifacts](https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF/tree/55cded3)
+Both supported GGUF files are separate downloads. Choose `granite-4.2-3b-Q6_K.gguf` for **Granite 4.2 3B**, or use the example below to download and verify **Granite 4.0 Micro Q6_K** at revision `55cded3`. IBM distributes both models under Apache 2.0. [Granite 4.2 3B files](https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF) · [Granite 4.0 Micro files](https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF/tree/55cded3)
 
 Build on Linux with JDK 21, CMake 3.20 or newer, a C++20 compiler, pkg-config, the PCRE2 8-bit development library, and nlohmann-json. PCRE2 handles the tokenizer's Unicode splitting and nlohmann-json handles JSON. Install Python 3 to run the optional independent transformer reference test.
 
@@ -21,12 +21,11 @@ cmake -S inference -B inference/build -DCMAKE_BUILD_TYPE=Release
 cmake --build inference/build --parallel
 ctest --test-dir inference/build --output-on-failure
 
-export CHESS_INFERENCE_LIBRARY="$PWD/inference/build/libchessception_inference.so"
 export CHESS_INFERENCE_MODEL="$model_dir/granite-4.0-micro-Q6_K.gguf"
 ./gradlew :desktop:run
 ```
 
-Open **SCP dialogue**, select the GGUF if the path is blank, and click **Load model**. A worker count of zero picks half the detected logical CPUs capped at four. The text field accepts 1–64 workers for manual tuning. In a game the commentary panel is below the board on the left. Send a question or turn **Auto** on to react to the latest saved event. Automatic replies are opt-in for each application session and coalesce updates during generation. The full conversation and editable system prompt are on the dialogue page. Native compilation and model distribution are separate from the regular Gradle build. If deploying elsewhere, place the built shared library on that machine and set `CHESS_INFERENCE_LIBRARY` to its absolute path.
+Open **SCP dialogue**, select either GGUF, and click **Load model**. A worker count of zero picks half the detected logical CPUs capped at four. The text field accepts 1–64 workers for manual tuning. In a game the commentary panel is below the board on the left. Send a question or turn **Auto** on to react to the latest saved event. Automatic replies are opt-in for each application session and coalesce updates during generation. The full conversation and editable system prompt are on the dialogue page. `./gradlew :desktop:run` discovers the native library built in `inference/build`. If you built it elsewhere or launched the desktop app outside Gradle, set `CHESS_INFERENCE_LIBRARY` to the absolute path of the shared library.
 
 ## Runtime and dialogue
 
@@ -44,11 +43,12 @@ The native tests cover packed Q6_K scales and values against a higher-precision 
 The desktop tests verify saved event capture, review eligibility, player memory separation, handling of bad replies and incompatible memory files, and preservation of chess state when dialogue fails. The optional JNI test runs against the official Q6_K model and checks structured replies, repeated generations, concurrent-call rejection, cancellation, reset, and unload during generation.
 
 ```sh
-CHESS_INFERENCE_TEST_MODEL="$CHESS_INFERENCE_MODEL" ./gradlew test
+CHESS_INFERENCE_LIBRARY="$PWD/inference/build/libchessception_inference.so" \
+  CHESS_INFERENCE_TEST_MODEL="$CHESS_INFERENCE_MODEL" ./gradlew test
 ./gradlew build
 ```
 
-To compare with IBM's tokenizer, download `tokenizer.json` and `chat_template.jinja` from the checkpoint repository into the same model directory. Install `tokenizers` and `jinja2` in a Python virtual environment and run the parity tool. Six Unicode, whitespace, and special-token round trips and a multi-turn conversation matched the IBM reference.
+To compare with IBM's tokenizer, download `tokenizer.json` and `chat_template.jinja` from the matching checkpoint repository into the same model directory. Install `tokenizers` and `jinja2` in a Python virtual environment and run the parity tool. Seven Unicode, whitespace, and special-token round trips and a multi-turn conversation matched the IBM reference for both models. Granite 4.2 uses its non-thinking chat format for dialogue.
 
 ```sh
 python inference/tests/tokenizer_parity.py \
@@ -80,4 +80,4 @@ printf '[4096,8192,16384,32768]' | inference/build/scp-infer inference/build/tes
 
 ## Limits
 
-Validated on Linux x86-64 with the specified checkpoint. Broader Granite variants, Windows and macOS packaging, Granite tool templates, and physical hardware integration are outside the verified scope. The short context benchmarks do not establish the practicality of a 32K conversation on this host. Greedy generation can still misread position details or end a dialogue sentence early under the output budget. Chess state and results always come from the engine.
+Validated on Linux x86-64 with the two specified checkpoints. Broader Granite variants, Windows and macOS packaging, Granite tool templates, and physical hardware integration are outside the verified scope. The short context benchmarks do not establish the practicality of a 32K conversation on this host. Greedy generation can still misread position details or end a dialogue sentence early under the output budget. Chess state and results always come from the engine.

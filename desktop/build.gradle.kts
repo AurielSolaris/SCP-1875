@@ -25,3 +25,13 @@ tasks.test {
 compose.desktop {
     application { mainClass = "chess.MainKt" }
 }
+
+val localInference = rootProject.file("inference/build/${System.mapLibraryName("chessception_inference")}")
+tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
+    doFirst {
+        if (localInference.isFile && environment["CHESS_INFERENCE_LIBRARY"]?.toString().isNullOrBlank() &&
+            "chess.inference.library" !in systemProperties) {
+            systemProperty("chess.inference.library", localInference.absolutePath)
+        }
+    }
+}

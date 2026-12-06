@@ -1,6 +1,8 @@
 # SCP-1875 · Chess Ception
 
-![Chess Ception knight logo](docs/logo/chess-ception-128.png)
+<p align="center">
+  <img src="docs/logo/chess-ception-128.png" alt="Chess Ception knight logo" width="128" height="128">
+</p>
 
 Chess Ception is a Kotlin and Compose Desktop chess app inspired by the fictional chess automaton in [SCP-1875 by TheMadStork](https://scp-wiki.wikidot.com/scp-1875). Play against the built-in engine or a UCI engine, then use saved and imported games to train a custom opponent. The app plays standard chess and can record rejected moves for future experiments with alternate rules.
 
@@ -22,9 +24,9 @@ Click a piece and a highlighted destination to move. With **Move hints** enabled
 
 ## SCP-1875 commentary
 
-The optional dialogue runtime runs IBM Granite Micro Q6_K locally on the CPU. During a game, the commentary panel sits below the board on the left. Ask about the current position there or toggle **Auto** to receive reactions to new game events. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
+The optional dialogue runtime runs IBM Granite 4.2 3B or Granite 4.0 Micro in Q6_K locally on the CPU. During a game, the commentary panel sits below the board on the left. Ask about the current position there or toggle **Auto** to receive reactions to new game events. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
 
-Chess runs with the normal JDK 21 setup. The dialogue feature additionally needs the native library and the IBM checkpoint. [Build, model setup, and verification](CPU-LLM-Integr.md)
+Chess runs with the normal JDK 21 setup. Build the optional native library once in `inference/build` and the Gradle launcher finds it automatically. Select your GGUF file on the dialogue page. [Build, model setup, and verification](CPU-LLM-Integr.md)
 
 ## Import external games
 

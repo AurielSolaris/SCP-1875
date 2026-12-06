@@ -83,6 +83,8 @@ private:
     std::vector<std::pair<std::string, std::uint32_t>> special_;
     std::uint32_t bytes_[256]{};
     std::uint32_t role_start_{}, role_end_{}, eos_{};
+    std::uint32_t think_open_{}, think_close_{};
+    bool im_chat_ = false;
 };
 
 void require(bool condition, std::string_view explanation);

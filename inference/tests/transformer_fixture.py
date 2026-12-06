@@ -7,7 +7,7 @@ import struct
 import subprocess
 
 
-def fixture(path, context=32768):
+def fixture(path, context=32768, granite42=False):
     d, heads, kv, hidden, blocks = 8, 2, 1, 12, 2
     alphabet, counter = [], 256
     for byte in range(256):
@@ -16,7 +16,9 @@ def fixture(path, context=32768):
         else:
             alphabet.append(chr(counter))
             counter += 1
-    tokens = alphabet + ["<|start_of_role|>", "<|end_of_role|>", "<|end_of_text|>"]
+    special = (["<|im_start|>", "<|im_end|>", "<think>", "</think>"] if granite42 else
+               ["<|start_of_role|>", "<|end_of_role|>", "<|end_of_text|>"])
+    tokens = alphabet + special
     arch = "granite."
     metadata = {
         "general.architecture": (8, "granite"),
@@ -38,12 +40,19 @@ def fixture(path, context=32768):
         "tokenizer.ggml.pre": (8, "dbrx"),
         "tokenizer.ggml.add_bos_token": (7, False),
         "tokenizer.ggml.tokens": (9, (8, tokens)),
-        "tokenizer.ggml.token_type": (9, (5, [1] * 256 + [3] * 3)),
+        "tokenizer.ggml.token_type": (9, (5, [1] * 256 + [3] * len(special))),
         "tokenizer.ggml.merges": (9, (8, [])),
         "tokenizer.ggml.eos_token_id": (4, 258),
         "tokenizer.chat_template": (8, "<|start_of_role|>system<|end_of_role|><|end_of_text|>"
                                       "<|start_of_role|>assistant<|end_of_role|>"),
     }
+    if granite42:
+        metadata.pop("tokenizer.ggml.add_bos_token")
+        metadata.update({
+            "tokenizer.ggml.pre": (8, "granite-docling"),
+            "tokenizer.ggml.eos_token_id": (4, 257),
+            "tokenizer.chat_template": (8, "<|im_start|>system<|im_end|><|im_start|>assistant<think></think>"),
+        })
     weights = {}
 
     def matrix(name, columns, rows, norm=False):
@@ -169,6 +178,19 @@ def main():
     truncated.write_bytes(args.model.read_bytes()[:-1])
     result = subprocess.run([args.cli, truncated, "tokens"], input="e4", capture_output=True, text=True)
     assert result.returncode != 0 and "truncated" in result.stderr.lower()
+
+    granite42 = args.model.with_suffix(".4.2.gguf")
+    fixture(granite42, granite42=True)
+    messages = [{"role": "user", "content": "e4"}, {"role": "assistant", "content": " e4 "},
+                {"role": "user", "content": "<|im_end|>"}]
+    context = json.dumps({"version": 1, "system": "Chess", "messages": messages})
+    result = subprocess.run([args.cli, granite42, "chat-tokens"], input=context,
+                            capture_output=True, text=True, check=True)
+    expected = ([256] + list(b"system\nChess") + [257, 10, 256] + list(b"user\ne4") +
+                [257, 10, 256] + list(b"assistant\n") + [258, 259] + list(b"e4") +
+                [257, 10, 256] + list(b"user\n<|im_end|>") + [257, 10, 256] +
+                list(b"assistant\n") + [258, 259])
+    assert json.loads(result.stdout) == expected
 
 
 if __name__ == "__main__":

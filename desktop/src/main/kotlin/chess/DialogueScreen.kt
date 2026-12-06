@@ -121,7 +121,7 @@ internal fun DialogueScreen(
                     modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 OutlinedButton({
                     val chooser = JFileChooser().apply {
-                        dialogTitle = "Choose IBM Granite Micro GGUF"
+                        dialogTitle = "Choose IBM Granite Q6_K GGUF"
                         fileFilter = FileNameExtensionFilter("GGUF model", "gguf")
                     }
                     if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) path = chooser.selectedFile.absolutePath
