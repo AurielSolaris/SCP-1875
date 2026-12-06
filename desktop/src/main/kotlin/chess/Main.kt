@@ -128,17 +128,6 @@ private fun launchDesktop() = application {
 
 @Composable
 private fun ChessWindow(display: DisplaySettings, onQuit: () -> Unit, onDisplayChange: (DisplaySettings) -> Unit) {
-    val opened by produceState<Result<WorkspaceData>?>(null) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val directory = Path.of(System.getProperty("user.home"), ".chess-ception")
-                Files.createDirectories(directory)
-                val store = Store(directory.resolve("games.sqlite"))
-                WorkspaceData(store, store.games(), store.trainingSettings(), store.importedTrainingResult(),
-                    DialogueStorage(directory.resolve("dialogue.json")))
-            }
-        }
-    }
     val workArea = remember { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.size }
     val size = remember(display, workArea) { display.size.fit(workArea) }
     Window(onCloseRequest = onQuit, title = "Chess Ception", icon = appIcon(), resizable = display.resizable,
@@ -165,20 +154,36 @@ private fun ChessWindow(display: DisplaySettings, onQuit: () -> Unit, onDisplayC
                 window.removeComponentListener(resize)
             }
         }
-        MaterialTheme(colors = darkColors(primary = Mint, background = Background, surface = Panel,
-            onPrimary = Background, onSurface = Ink, onBackground = Ink, error = Color(0xFFFFAAA0)),
-            typography = AppTypography) {
-            Surface(Modifier.fillMaxSize(), color = Background) {
-                val data = opened
-                if (data == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                } else {
-                    data.fold({ Workspace(it, window, onQuit, display, onDisplayChange) }, {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Could not open game database. ${it.message}", color = MaterialTheme.colors.error)
-                        }
-                    })
-                }
+        ChessContent(Path.of(System.getProperty("user.home"), ".chess-ception"), window, display, onQuit, onDisplayChange)
+    }
+}
+
+@Composable
+internal fun ChessContent(directory: Path, owner: Component, display: DisplaySettings, onQuit: () -> Unit,
+                          onDisplayChange: (DisplaySettings) -> Unit) {
+    val opened by produceState<Result<WorkspaceData>?>(null, directory) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                Files.createDirectories(directory)
+                val store = Store(directory.resolve("games.sqlite"))
+                WorkspaceData(store, store.games(), store.trainingSettings(), store.importedTrainingResult(),
+                    DialogueStorage(directory.resolve("dialogue.json")))
+            }
+        }
+    }
+    MaterialTheme(colors = darkColors(primary = Mint, background = Background, surface = Panel,
+        onPrimary = Background, onSurface = Ink, onBackground = Ink, error = Color(0xFFFFAAA0)),
+        typography = AppTypography) {
+        Surface(Modifier.fillMaxSize(), color = Background) {
+            val data = opened
+            if (data == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            } else {
+                data.fold({ Workspace(it, owner, onQuit, display, onDisplayChange) }, {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Could not open game database. ${it.message}", color = MaterialTheme.colors.error)
+                    }
+                })
             }
         }
     }

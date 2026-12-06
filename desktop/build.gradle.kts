@@ -9,6 +9,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.xerial:sqlite-jdbc:3.51.1.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.compose.ui:ui-test-junit4:1.9.3")
 }
 kotlin { jvmToolchain(21) }
 tasks.processResources {
