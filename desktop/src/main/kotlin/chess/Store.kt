@@ -4,27 +4,6 @@ import java.nio.file.Path
 import java.sql.Connection
 import org.sqlite.SQLiteConfig
 
-internal const val CUSTOM = "Custom engine"
-internal const val BASELINE = "Built-in reference"
-internal const val MIN_GAMES = 10
-
-internal data class Game(
-    val id: Long = 0,
-    val opponent: String = BASELINE,
-    val executable: String = "",
-    val humanWhite: Boolean = true,
-    val moves: List<Move> = emptyList(),
-    val result: String? = null,
-    val difficulty: Difficulty = Difficulty.STANDARD,
-    val humanSource: String = "Human",
-    val imported: Boolean = false,
-    val datasetUsername: String = "",
-    val sourceUrl: String = "",
-) {
-    fun positions() = moves.runningFold(Position()) { position, move -> position.play(move) }
-    val reference get() = !imported && opponent != CUSTOM
-}
-
 internal class Store(path: Path) {
     private val url = "jdbc:sqlite:$path"
 
@@ -376,8 +355,3 @@ internal class Store(path: Path) {
 }
 
 private val STORED_MOVE = Regex("[a-h][1-8][a-h][1-8][qrbn]?")
-
-internal fun Game.trainingEligible() = if (imported) moves.isNotEmpty() else
-    reference && result != null && moves.indices.any { (it % 2 == 0) != humanWhite }
-
-internal fun Game.referenceMilestoneEligible() = reference && trainingEligible()

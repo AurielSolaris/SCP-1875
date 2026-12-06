@@ -1,4 +1,4 @@
-# SCP-1875 modularization baseline
+# SCP-1875 architecture and compatibility
 
 Stage 1 records the compatibility checks to run before and after each extraction. The fixtures were generated with the pre-refactor application at commit `2321f1e` from invented players and moves. They contain no personal games, machine paths, or user settings. Tests read working copies in temporary folders.
 
@@ -29,11 +29,45 @@ For each module extraction, run the full JVM build and move relevant tests with 
 
 The public types and notation functions keep the `chess` package. Pseudo-legal move generation stays internal to the core. Callers should validate untrusted moves with `StandardRules` before applying them. The position key, result strings, and notation keep their prior encoding.
 
-The standalone engine exporter now reads its allowlisted classes from the core and desktop artifacts. It still writes `chess.UciMainKt` in the manifest and the same model and engine-name resources. The frozen database and engine fixtures also retain their original bytes.
+Stage 2 moved core classes into their own artifact. Both frozen fixtures retained their original bytes.
 
-Core tests own perft, move classification, special moves, draws, FEN, and SAN. The desktop tests still own move-attempt transactions, persistence compatibility, import/export, standalone UCI, and the gameplay smoke test.
+Core tests own perft, move classification, special moves, draws, FEN, and SAN. Desktop tests cover move-attempt transactions, persistence compatibility, import/export, trained UCI exports, and gameplay.
 
 ```sh
 ./gradlew :chess-core:test :chess-core:jar
 ./gradlew test build
 ```
+
+## Stage 3 · Gameplay engine and training
+
+All five Gradle modules target JVM 21. The table shows direct dependencies within the project.
+
+| Module | Responsibility | Project dependencies |
+| --- | --- | --- |
+| `:chess-core` | Position, rules, and notation | None |
+| `:game-domain` | Game record, opponent and difficulty settings, training eligibility, and username normalization | Chess core |
+| `:gameplay-engine` | SCP-1875-E search, positional evaluation, move preferences and their binary format, and the UCI entry point | Chess core |
+| `:training` | Source selection and preference learning from game records | Game domain and gameplay engine |
+| `:desktop` | SCP-1875-U, SQLite, import/export, training progress, UCI clients, and optional Granite integration | All four libraries |
+
+Training accepts game records and produces a move-preference model for the gameplay engine. The engine can run independently with its built-in evaluation or consume a trained model. Dataset queries and the Compose training workflow stay in desktop. SCP-1875-A is planned for a later stage and will use the shared chess core.
+
+The standalone build packages the gameplay engine, chess core, Kotlin runtime, and an empty preference model into one JAR. Desktop **Export engine** uses that JAR as a template and replaces its model and UCI name. Both builds use `chess.UciMainKt`, the existing model format, and the same resource names. The SQLite schema and saved setting keys are unchanged. A standalone engine test starts the JAR in a clean directory and checks its UCI handshake and depth-two search. Desktop tests exercise a fresh trained export alongside the frozen pre-refactor export.
+
+```sh
+./gradlew :gameplay-engine:test :gameplay-engine:standaloneJar :training:test
+java -jar gameplay-engine/build/libs/scp-1875-e.jar
+./gradlew test build
+```
+
+## Optional R8 optimization for exported chess engines
+
+R8 operates on the JVM bytecode in a standalone UCI engine export. The native inference library, its CUDA kernels, and the Compose Desktop app are separate. The optimizer keeps the export's trained model and JAR manifest and emits JVM class files. [Google R8 classfile documentation](https://r8.googlesource.com/r8/+/refs/heads/main)
+
+```sh
+curl -fL -o /tmp/r8-8.13.17.jar https://storage.googleapis.com/r8-releases/raw/8.13.17/r8.jar
+python tools/optimize_engine.py /tmp/r8-8.13.17.jar engine.jar engine-r8.jar
+java -jar engine-r8.jar
+```
+
+In the Stage 3 check, R8 8.13.17 reduced the baseline SCP-1875-E JAR from 1,814,454 to 89,675 bytes. The optimized JAR retained byte-identical model and engine-name resources and completed a UCI handshake and depth-two search. Search speed was outside this check.

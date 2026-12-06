@@ -5,4 +5,4 @@ dependencyResolutionManagement {
     repositories { mavenCentral(); google() }
 }
 rootProject.name = "chess-ception"
-include(":chess-core", ":desktop")
+include(":chess-core", ":game-domain", ":gameplay-engine", ":training", ":desktop")

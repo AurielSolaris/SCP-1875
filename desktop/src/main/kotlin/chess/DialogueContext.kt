@@ -82,11 +82,12 @@ internal fun chessDialogueEvents(previous: Game?, saved: Game): List<JsonObject>
         if (captured != '.') add(chessEvent(DialogueEvent.CAPTURE, saved, ply, position, detail))
         if (position.inCheck()) add(chessEvent(DialogueEvent.CHECK, saved, ply, position))
     }
-    if (saved.result != null && previous?.result == null) {
-        val detail = buildJsonObject { put("result", saved.result) }
+    val result = saved.result
+    if (result != null && previous?.result == null) {
+        val detail = buildJsonObject { put("result", result) }
         when {
-            saved.result.endsWith("Checkmate") -> add(chessEvent(DialogueEvent.MATE, saved, ply, position, detail))
-            saved.result.startsWith("½-½") -> add(chessEvent(DialogueEvent.DRAW, saved, ply, position, detail))
+            result.endsWith("Checkmate") -> add(chessEvent(DialogueEvent.MATE, saved, ply, position, detail))
+            result.startsWith("½-½") -> add(chessEvent(DialogueEvent.DRAW, saved, ply, position, detail))
         }
         add(chessEvent(DialogueEvent.FINISHED, saved, ply, position, detail))
     }

@@ -22,7 +22,7 @@ Linux hardware and runtime snapshot captured on 2026-12-06. This is the laptop u
 
 ### NVIDIA is disabled
 
-The owner identified the discrete adapter as an NVIDIA RTX A500 Laptop GPU and disabled it for this snapshot because of driver issues on this laptop. Linux enumerated only the Intel GPU, and neither `nvidia` nor `nouveau` was loaded. The kernel command line included `module_blacklist=nouveau`. See [compute-only CUDA setup](cuda-inference.md) for using NVIDIA for Granite with Intel driving the display.
+The owner identified the discrete adapter as an NVIDIA RTX A500 Laptop GPU and disabled it for this snapshot because of driver issues on this laptop. Linux enumerated only the Intel GPU, and neither `nvidia` nor `nouveau` was loaded. The kernel command line included `module_blacklist=nouveau`. See [compute-only CUDA setup](CUDA.MD) for using NVIDIA for Granite with Intel driving the display.
 
 ## Linux display stack
 
@@ -47,4 +47,4 @@ The app uses Compose Desktop on the JVM. Its Linux default is Skiko software ren
 | Skiko Linux runtime | 0.9.22.2 |
 | Native toolchain | CMake 4.5.1, GCC 16.2.1, PCRE2 10.49, nlohmann-json 3.12.0 |
 
-Collected with `lscpu`, `lspci -nnk`, `lsblk`, `free`, `swapon`, `edid-decode`, `fastfetch`, `xrandr`, `glxinfo`, `pacman -Q`, `java -version`, and Linux sysfs. See the [device benchmarks](device-benchmarks.md) for the chess and Granite timings.
+Collected with `lscpu`, `lspci -nnk`, `lsblk`, `free`, `swapon`, `edid-decode`, `fastfetch`, `xrandr`, `glxinfo`, `pacman -Q`, `java -version`, and Linux sysfs. See the [device benchmarks](BENCHMARKS.MD) for the chess and Granite timings.

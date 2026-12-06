@@ -1,0 +1,12 @@
+# SCP-1875 documentation
+
+| Guide | Contents |
+| --- | --- |
+| [Architecture and compatibility](ARCHITECTURE.MD) | Gradle modules, dependency boundaries, standalone UCI engine, R8, and regression checks |
+| [Granite CPU setup](GRANITE.MD) | Model downloads, native build, dialogue configuration, and verification |
+| [CUDA setup](CUDA.MD) | Compute-only NVIDIA setup, precompiled kernels, and backend selection |
+| [Device benchmarks](BENCHMARKS.MD) | Chess engine searches and matches, plus Granite latency and memory |
+| [Linux test system](SYSTEM-SPECS.MD) | Hardware, graphics configuration, and software used for the benchmarks |
+| [Logo assets](ICONS.MD) | App icon and transparent PNG sizes |
+
+See the [project README](../README.md) for how to play, import and export games, or train the custom engine.

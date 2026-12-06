@@ -101,8 +101,6 @@ private fun sourceLink(value: String?): String = value.orEmpty().trim().takeIf {
     (it.startsWith("https://") || it.startsWith("http://")) && it.none { char -> char.isWhitespace() || char.isISOControl() }
 }.orEmpty()
 
-internal fun normalizedUsername(value: String) = value.trim().lowercase()
-
 internal data class ParsedImport(val games: List<Game>, val skipped: Int)
 
 internal fun scopeImport(games: List<Game>, username: String): ParsedImport {

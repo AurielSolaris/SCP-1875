@@ -44,13 +44,3 @@ printf '[8,32,64]' | CHESS_INFERENCE_BACKEND=cuda \
 ```
 
 The CUDA test compares each supported projection format and several batch sizes against CPU reference results when a compute device is available. With no usable CUDA device it reports a skip. Actual speed depends on GPU, VRAM, PCIe transfers, and host attention time.
-
-## Optional R8 optimization for exported chess engines
-
-R8 operates on the JVM bytecode in a standalone UCI engine export. The native inference library, its CUDA kernels, and the Compose Desktop app are separate. The optimizer keeps the export's trained model and JAR manifest and emits JVM class files. [Google R8 classfile documentation](https://r8.googlesource.com/r8/+/refs/heads/main)
-
-```sh
-curl -fL -o /tmp/r8-8.13.17.jar https://storage.googleapis.com/r8-releases/raw/8.13.17/r8.jar
-python tools/optimize_engine.py /tmp/r8-8.13.17.jar engine.jar engine-r8.jar
-java -jar engine-r8.jar
-```

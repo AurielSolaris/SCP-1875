@@ -164,7 +164,7 @@ internal class DialogueController(
                 throw failure
             } catch (failure: LinkageError) {
                 failed = true
-                status = "Native inference library unavailable. See CPU-LLM-Integr.md."
+                status = "Native inference library unavailable. See DOCS/GRANITE.MD."
             } catch (failure: OutOfMemoryError) {
                 failed = true
                 status = failure.message ?: "Insufficient memory for dialogue."

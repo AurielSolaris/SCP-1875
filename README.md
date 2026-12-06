@@ -1,7 +1,7 @@
 # SCP-1875 · Chess Ception
 
 <p align="center">
-  <img src="docs/logo/chess-ception-128.png" alt="Chess Ception knight logo" width="128" height="128">
+  <img src="DOCS/logo/chess-ception-128.png" alt="Chess Ception knight logo" width="128" height="128">
 </p>
 
 Chess Ception is a Kotlin and Compose Desktop chess app inspired by the fictional chess automaton in [SCP-1875 by TheMadStork](https://scp-wiki.wikidot.com/scp-1875). Play against the built-in engine or a UCI engine, then use saved and imported games to train a custom opponent. The app plays standard chess and can record rejected moves for future experiments with alternate rules.
@@ -28,7 +28,7 @@ Click a piece and a highlighted destination to move. With **Move hints** enabled
 
 The optional dialogue runtime runs IBM Granite 4.2 3B or Granite 4.0 Micro in Q6_K locally on the CPU or through the optional CUDA backend. Once configured, the app restores the saved model at launch. The panel below the board automatically gives SCP-1875’s playful take after each opponent move. Use **Auto** to mute it or ask about the position yourself. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
 
-Chess runs with the normal JDK 21 setup. Build the optional native library once in `inference/build` and the Gradle launcher finds it automatically. Select your GGUF file on the dialogue page. [Build, model setup, and verification](CPU-LLM-Integr.md) · [CUDA and R8 builds](docs/cuda-inference.md)
+Chess runs with the normal JDK 21 setup. Build the optional native library once in `inference/build` and the Gradle launcher finds it automatically. Select your GGUF file on the dialogue page. [Granite CPU setup](DOCS/GRANITE.MD) · [Optional CUDA setup](DOCS/CUDA.MD)
 
 Use **Restore default prompt** in **SCP dialogue** to restore SCP-1875’s built-in prompt and keep your conversation history.
 
@@ -66,18 +66,29 @@ java -jar chess-ception-engine.jar
 
 In Chess Ception, select **UCI** and enter the JAR path. For other UCI clients, launch `java` with `-jar` and the path to the JAR. The export contains the engine and learned move preferences, and does not need Chess Ception or its game database.
 
-## Engineering and tests
+## Standalone gameplay engine
 
-The [Linux test-system snapshot](docs/system-specs.md) records the hardware, fractional display scaling, graphics stack, and why NVIDIA was disabled on this laptop.
+SCP-1875-E can also be built and run directly with JDK 21 or newer. This build uses the engine’s built-in evaluation with an empty preference model. Use the desktop export to package a trained model.
 
-The [device benchmarks](docs/device-benchmarks.md) report Stockfish, Reference, and Custom search times, six paired games, and Granite CPU latency and memory use.
+```sh
+./gradlew :gameplay-engine:standaloneJar
+java -jar gameplay-engine/build/libs/scp-1875-e.jar
+```
+
+## Documentation and tests
+
+The [documentation index](DOCS/README.MD) covers module boundaries, build commands, Granite setup, and measurements.
+
+The [Linux test-system snapshot](DOCS/SYSTEM-SPECS.MD) records the hardware, fractional display scaling, graphics stack, and why NVIDIA was disabled on this laptop.
+
+The [device benchmarks](DOCS/BENCHMARKS.MD) report Stockfish, Reference, and Custom search times, six paired games, and Granite CPU latency and memory use.
 
 ```sh
 ./gradlew test
 ./gradlew build
 ```
 
-The exported engine supports standard FEN and start-position move lists, move and clock budgets, depth and node limits, root move restrictions, and stop and readiness commands. Search is capped at four plies. See [IMPROVEMENTS.md](IMPROVEMENTS.md) for the audit, benchmark, database migration, test coverage, and compatibility limits.
+The exported engine supports standard FEN and start-position move lists, move and clock budgets, depth and node limits, root move restrictions, and stop and readiness commands. Search is capped at four plies. See [the architecture guide](DOCS/ARCHITECTURE.MD) for the engine build, compatibility fixtures, and regression checks.
 
 ## License
 
@@ -85,4 +96,4 @@ The original project code is licensed under the [MIT License](LICENSE). The bund
 
 ## Logo assets
 
-The original knight artwork is also available as transparent PNGs at [32](docs/logo/chess-ception-32.png), [64](docs/logo/chess-ception-64.png), [128](docs/logo/chess-ception-128.png), [256](docs/logo/chess-ception-256.png), [512](docs/logo/chess-ception-512.png), and [1024](docs/logo/chess-ception-1024.png) pixels.
+The original knight artwork is also available as transparent PNGs at [32](DOCS/logo/chess-ception-32.png), [64](DOCS/logo/chess-ception-64.png), [128](DOCS/logo/chess-ception-128.png), [256](DOCS/logo/chess-ception-256.png), [512](DOCS/logo/chess-ception-512.png), and [1024](DOCS/logo/chess-ception-1024.png) pixels.

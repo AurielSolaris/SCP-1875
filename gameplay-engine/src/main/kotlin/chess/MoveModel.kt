@@ -5,13 +5,13 @@ import java.io.DataOutput
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
-internal fun interface MovePreference {
+fun interface MovePreference {
     fun bonus(position: Position, move: Move, key: String): Int
 }
 
-internal data class MoveStats(var available: Int = 0, var chosen: Int = 0)
+private data class MoveStats(var available: Int = 0, var chosen: Int = 0)
 
-internal class MoveModel : MovePreference {
+class MoveModel : MovePreference {
     private val features = mutableMapOf<String, MoveStats>()
     private val positions = mutableMapOf<String, MutableMap<Move, Int>>()
 

@@ -1,6 +1,6 @@
 # Chess Ception device benchmarks
 
-Measured on December 6, 2026 on the [HP ZBook Linux test system](system-specs.md). The CPU is an Intel Core Ultra 7 155H with 32 GiB of installed DDR5 memory. The laptop's NVIDIA GPU was disabled. The chess engines and Granite ran on the CPU. These are wall-clock measurements from a running desktop session with warm filesystem caches, no CPU affinity, and no thermal or power-profile control.
+Measured on December 6, 2026 on the [HP ZBook Linux test system](SYSTEM-SPECS.MD). The CPU is an Intel Core Ultra 7 155H with 32 GiB of installed DDR5 memory. The laptop's NVIDIA GPU was disabled. The chess engines and Granite ran on the CPU. These are wall-clock measurements from a running desktop session with warm filesystem caches, no CPU affinity, and no thermal or power-profile control.
 
 ## Chess search latency
 

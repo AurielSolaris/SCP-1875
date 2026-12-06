@@ -1,6 +1,6 @@
 package chess
 
-internal data class TrainingSettings(
+data class TrainingSettings(
     val datasetUsername: String = "",
     val humanSource: String = "Human",
     val importedLimit: Int? = null,
@@ -12,13 +12,13 @@ internal data class TrainingSettings(
     }
 }
 
-internal data class ImportedTrainingResult(
+data class ImportedTrainingResult(
     val datasetUsername: String,
     val gamesProcessed: Int,
     val movesLearned: Int,
 )
 
-internal data class TrainingGames(
+data class TrainingGames(
     val imported: List<Game>,
     val human: List<Game>,
     val reference: List<Game>,
@@ -30,7 +30,7 @@ internal data class TrainingGames(
     )
 }
 
-internal fun trainingGames(games: List<Game>, settings: TrainingSettings): TrainingGames {
+fun trainingGames(games: List<Game>, settings: TrainingSettings): TrainingGames {
     val latest = games.sortedByDescending(Game::id)
     return TrainingGames(
         imported = latest.filter {

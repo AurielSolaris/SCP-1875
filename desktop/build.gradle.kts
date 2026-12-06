@@ -3,8 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
 }
+val engineTemplate = configurations.create("engineTemplate") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+}
 dependencies {
     implementation(project(":chess-core"))
+    implementation(project(":game-domain"))
+    implementation(project(":gameplay-engine"))
+    implementation(project(":training"))
+    add(engineTemplate.name, project(mapOf("path" to ":gameplay-engine", "configuration" to "standaloneEngine")))
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
@@ -14,7 +23,11 @@ dependencies {
 }
 kotlin { jvmToolchain(21) }
 tasks.processResources {
-    from(rootProject.file("docs/logo/chess-ception-256.png")) { into("icons") }
+    from(rootProject.file("DOCS/logo/chess-ception-256.png")) { into("icons") }
+    from(engineTemplate) {
+        into("engine")
+        rename { "standalone.jar" }
+    }
 }
 tasks.test {
     for (variable in listOf("CHESS_INFERENCE_TEST_MODEL", "CHESS_INFERENCE_LIBRARY", "CHESS_INFERENCE_TEST_WORKERS",
