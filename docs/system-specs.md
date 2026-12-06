@@ -47,4 +47,4 @@ The app uses Compose Desktop on the JVM. Its Linux default is Skiko software ren
 | Skiko Linux runtime | 0.9.22.2 |
 | Native toolchain | CMake 4.5.1, GCC 16.2.1, PCRE2 10.49, nlohmann-json 3.12.0 |
 
-Collected with `lscpu`, `lspci -nnk`, `lsblk`, `free`, `swapon`, `edid-decode`, `fastfetch`, `xrandr`, `glxinfo`, `pacman -Q`, `java -version`, and Linux sysfs. See [CPU inference benchmarks](../CPU-LLM-Integr.md#cpu-measurements) for the timings recorded separately.
+Collected with `lscpu`, `lspci -nnk`, `lsblk`, `free`, `swapon`, `edid-decode`, `fastfetch`, `xrandr`, `glxinfo`, `pacman -Q`, `java -version`, and Linux sysfs. See the [device benchmarks](device-benchmarks.md) for the chess and Granite timings.

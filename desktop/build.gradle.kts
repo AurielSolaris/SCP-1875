@@ -35,3 +35,14 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
         }
     }
 }
+
+tasks.register<JavaExec>("benchmarkDevice") {
+    description = "Benchmark Stockfish and the two Kotlin chess engines against a database snapshot."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set(rootProject.file("benchmarks/DeviceBenchmark.java").absolutePath)
+    maxHeapSize = "512m"
+    javaLauncher = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    val stockfish = providers.gradleProperty("benchmarkStockfish")
+    val snapshot = providers.gradleProperty("benchmarkSnapshot")
+    doFirst { args(stockfish.get(), snapshot.get()) }
+}

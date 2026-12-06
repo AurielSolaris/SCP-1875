@@ -70,6 +70,8 @@ In Chess Ception, select **UCI** and enter the JAR path. For other UCI clients, 
 
 The [Linux test-system snapshot](docs/system-specs.md) records the hardware, fractional display scaling, graphics stack, and why NVIDIA was disabled on this laptop.
 
+The [device benchmarks](docs/device-benchmarks.md) report Stockfish, Reference, and Custom search times, six paired games, and Granite CPU latency and memory use.
+
 ```sh
 ./gradlew test
 ./gradlew build
