@@ -13,10 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.loadSvgPainter
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.FontHinting
 import androidx.compose.ui.text.FontRasterizationSettings
@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.awt.Dimension
 import java.awt.Component
 import java.io.Writer
@@ -53,7 +55,7 @@ internal val Panel = Color(0xFF1C2922)
 internal val Mint = Color(0xFFA9E3AC)
 internal val Shape = RoundedCornerShape(12.dp)
 private const val UCI = "UCI engine"
-private enum class Screen { HOME, BOARD, LIBRARY, ATTEMPTS, TRAINING }
+private enum class Screen { HOME, BOARD, LIBRARY, ATTEMPTS, TRAINING, DIALOGUE }
 
 
 private val OpenSans = FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
@@ -80,11 +82,10 @@ private val AppTypography = Typography().run {
 }
 
 @Composable
-private fun appIcon() = LocalDensity.current.let { density ->
-    remember(density) {
-        checkNotNull(object {}.javaClass.getResourceAsStream("/icons/chess-knight.svg"))
-            .use { loadSvgPainter(it, density) }
-    }
+private fun appIcon() = remember {
+    val png = checkNotNull(object {}.javaClass.getResourceAsStream("/icons/chess-ception-256.png"))
+        .use { it.readBytes() }
+    org.jetbrains.skia.Image.makeFromEncoded(png).use { BitmapPainter(it.toComposeImageBitmap()) }
 }
 
 
@@ -93,6 +94,7 @@ private data class WorkspaceData(
     val games: List<Game>,
     val training: TrainingSettings?,
     val lastImportedTraining: ImportedTrainingResult?,
+    val dialogueStorage: DialogueStorage,
 )
 
 fun main() = application {
@@ -102,7 +104,8 @@ fun main() = application {
                 val directory = Path.of(System.getProperty("user.home"), ".chess-ception")
                 Files.createDirectories(directory)
                 val store = Store(directory.resolve("games.sqlite"))
-                WorkspaceData(store, store.games(), store.trainingSettings(), store.importedTrainingResult())
+                WorkspaceData(store, store.games(), store.trainingSettings(), store.importedTrainingResult(),
+                    DialogueStorage(directory.resolve("dialogue.json")))
             }
         }
     }
@@ -132,6 +135,12 @@ fun main() = application {
 private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit) {
     val store = data.store
     val exportScope = rememberCoroutineScope()
+    val dialogue = remember(data.dialogueStorage) { DialogueController(data.dialogueStorage, exportScope) }
+    DisposableEffect(dialogue) { onDispose { dialogue.close() } }
+    var dialogueEvents by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var dialogueBack by remember { mutableStateOf(Screen.HOME) }
+    var automaticCommentary by remember { mutableStateOf(false) }
+    var lastCommentaryEvent by remember { mutableStateOf<JsonObject?>(null) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var exportError by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -318,6 +327,19 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
         }
     }
     val shown = replay ?: active
+    val commentaryGame = active?.takeIf { replay == null }
+    val commentaryEvents = remember(dialogueEvents, commentaryGame?.id) {
+        commentaryGame?.let { game -> dialogueEvents.filter { it["game_id"] == JsonPrimitive(game.id) } }.orEmpty()
+    }
+    val latestCommentaryEvent = commentaryEvents.lastOrNull()
+    LaunchedEffect(screen, latestCommentaryEvent, automaticCommentary, dialogue.isLoaded, dialogue.busy) {
+        val game = commentaryGame ?: return@LaunchedEffect
+        if (screen == Screen.BOARD && automaticCommentary && dialogue.isLoaded && !dialogue.busy &&
+            latestCommentaryEvent != null && latestCommentaryEvent != lastCommentaryEvent) {
+            lastCommentaryEvent = latestCommentaryEvent
+            dialogue.respond("Comment briefly on the latest chess event.", game.humanSource, game, commentaryEvents)
+        }
+    }
     val ply = if (replay == null) shown?.moves?.size ?: 0 else replayPly
     val history = remember(shown) { shown?.positions() ?: listOf(Position()) }
     val position = history[ply]
@@ -328,7 +350,22 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
         if (showMoveHints && humanTurn) moveHints(position, legal, selected) else emptyMap()
     }
 
+    fun openDialogue() {
+        dialogueBack = screen
+        screen = Screen.DIALOGUE
+        dialogue.enter()
+    }
+
+    fun observeDialogue(event: () -> List<JsonObject>) {
+        // An optional observer must never interfere with saving or executing a move.
+        runCatching(event).onSuccess {
+            dialogueEvents = (dialogueEvents + it).takeLast(DIALOGUE_EVENT_LIMIT)
+        }
+    }
+
     fun showSavedGame(saved: Game) {
+        val previous = active
+        observeDialogue { chessDialogueEvents(previous, saved) }
         active = saved
         games = listOf(saved) + games.filter { it.id != saved.id }
         selected = null
@@ -367,6 +404,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                     showSavedGame(recorded.game)
                     attemptNotice = null
                 } else {
+                    observeDialogue { listOf(rejectedDialogueEvent(recorded.attempt)) }
                     attemptNotice = "${reason.label}. Attempt recorded."
                 }
                 error = null
@@ -424,7 +462,13 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
         Home(active?.takeIf { it.result == null }, completedReferenceGames, games.size,
             onPlay = { replay = null; screen = Screen.BOARD },
             onLibrary = { screen = Screen.LIBRARY }, onAttempts = { screen = Screen.ATTEMPTS },
-            onTraining = ::openTraining, onQuit = onQuit)
+            onTraining = ::openTraining, onDialogue = ::openDialogue, onQuit = onQuit)
+        return
+    }
+    if (screen == Screen.DIALOGUE) {
+        val player = active?.humanSource ?: humanSource.trim().ifBlank { "Human" }
+        val playerEvents = dialogueEvents.filter { it["player"] == JsonPrimitive(player) }
+        DialogueScreen(dialogue, owner, player, active, playerEvents, onBack = { screen = dialogueBack })
         return
     }
     if (screen == Screen.TRAINING) {
@@ -472,9 +516,15 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                                 TextButton({
                                     exportScope.launch {
                                         runCatching { withContext(Dispatchers.IO) { store.reviewAttempt(entry.id, review) } }
-                                            .onSuccess { attempts = attempts.map {
-                                                if (it.id == entry.id) it.copy(review = review) else it
-                                            } }
+                                            .onSuccess {
+                                                val updated = entry.copy(review = review)
+                                                attempts = attempts.map { if (it.id == entry.id) updated else it }
+                                                dialogueEvents = dialogueEvents.map {
+                                                    if (it["attempt_id"] == JsonPrimitive(entry.id)) {
+                                                        rejectedDialogueEvent(updated)
+                                                    } else it
+                                                }
+                                            }
                                             .onFailure { attemptNotice = it.message }
                                     }
                                 }, enabled = entry.review != review) { Text(review.label) }
@@ -547,8 +597,11 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                 TextButton({ screen = Screen.HOME }) { Text("← Home") }
                 Text("Chess Ception", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
             }
-            Text("TRAINING  ·  ${completedReferenceGames} / $MIN_GAMES", color = Mint, fontSize = 13.sp,
-                fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(::openDialogue) { Text("SCP dialogue") }
+                Text("TRAINING  ·  ${completedReferenceGames} / $MIN_GAMES", color = Mint, fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.height(18.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -595,7 +648,9 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                 }
                 Spacer(Modifier.height(10.dp))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    val boardSize = minOf(maxWidth, maxHeight)
+                    val commentaryHeight = if (dialogue.isLoaded) 146.dp else 88.dp
+                    val boardSize = minOf(maxWidth, if (commentaryGame == null) maxHeight
+                        else (maxHeight - commentaryHeight).coerceAtLeast(0.dp))
                     val chooseSquare: ((Int) -> Unit)? = if (humanTurn && !recordingAttempt && !savingGame) {
                         { index ->
                             val from = selected
@@ -618,8 +673,16 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
                             }
                         }
                     } else null
-                    Board(position, shown?.humanWhite ?: humanWhite, selected, hints, lastMove,
-                        Modifier.size(boardSize), onClick = chooseSquare)
+                    Column(Modifier.width(maxOf(boardSize, minOf(maxWidth, 370.dp)))) {
+                        Board(position, shown?.humanWhite ?: humanWhite, selected, hints, lastMove,
+                            Modifier.size(boardSize), onClick = chooseSquare)
+                        if (commentaryGame != null) {
+                            Spacer(Modifier.height(8.dp))
+                            BoardCommentary(dialogue, commentaryGame, commentaryEvents, automaticCommentary,
+                                onAutomaticChange = { automaticCommentary = it }, onSettings = ::openDialogue,
+                                onSend = { lastCommentaryEvent = latestCommentaryEvent })
+                        }
+                    }
                 }
                 if (replay != null) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -736,7 +799,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit)
 
 @Composable
 private fun Home(active: Game?, completed: Int, saved: Int, onPlay: () -> Unit, onLibrary: () -> Unit,
-                 onAttempts: () -> Unit, onTraining: () -> Unit, onQuit: () -> Unit) {
+                 onAttempts: () -> Unit, onTraining: () -> Unit, onDialogue: () -> Unit, onQuit: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 28.dp)) {
         val previewSize = minOf(440.dp, maxWidth * .46f, maxHeight)
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp),
@@ -756,7 +819,10 @@ private fun Home(active: Game?, completed: Int, saved: Int, onPlay: () -> Unit, 
                 OutlinedButton(onLibrary, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     Text("Game library  ·  $saved")
                 }
-                TextButton(onAttempts, modifier = Modifier.fillMaxWidth()) { Text("Review move attempts") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onAttempts) { Text("Review move attempts") }
+                    TextButton(onDialogue) { Text("SCP dialogue") }
+                }
                 Column(Modifier.fillMaxWidth().background(Panel, Shape).clickable(onClick = onTraining).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

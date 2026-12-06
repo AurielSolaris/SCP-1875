@@ -6,10 +6,22 @@ plugins {
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.xerial:sqlite-jdbc:3.51.1.0")
     testImplementation("junit:junit:4.13.2")
 }
 kotlin { jvmToolchain(21) }
+tasks.processResources {
+    from(rootProject.file("docs/logo/chess-ception-256.png")) { into("icons") }
+}
+tasks.test {
+    for (variable in listOf("CHESS_INFERENCE_TEST_MODEL", "CHESS_INFERENCE_LIBRARY", "CHESS_INFERENCE_TEST_WORKERS")) {
+        inputs.property(variable, providers.environmentVariable(variable).orElse(""))
+    }
+    if (providers.environmentVariable("CHESS_INFERENCE_TEST_MODEL").isPresent) {
+        outputs.upToDateWhen { false }
+    }
+}
 compose.desktop {
     application { mainClass = "chess.MainKt" }
 }

@@ -1,5 +1,7 @@
 # SCP-1875 · Chess Ception
 
+![Chess Ception knight logo](docs/logo/chess-ception-128.png)
+
 Chess Ception is a Kotlin and Compose Desktop chess app inspired by the fictional chess automaton in [SCP-1875 by TheMadStork](https://scp-wiki.wikidot.com/scp-1875). Play against the built-in engine or a UCI engine, then use saved and imported games to train a custom opponent. The app plays standard chess and can record rejected moves for future experiments with alternate rules.
 
 [GitHub repository](https://github.com/AurielSolaris/SCP-1875)
@@ -17,6 +19,12 @@ From **Home**, set up a new game, resume your current game, or open the **Game l
 Select **Reference** to play the built-in opponent immediately. Select **UCI** to use an installed engine and enter its executable path. The app preselects Stockfish when it finds it on PATH, in a common executable directory, or in a release extracted under `~/.local/opt/stockfish-19`. Use **Detect Stockfish** in UCI setup to rescan after installation. Choose **Easy**, **Standard**, or **Hard** before starting. Difficulty changes the built-in search depth and the UCI time budget. The app also sets Skill Level when the UCI engine advertises that option. Existing games are labeled Standard.
 
 Click a piece and a highlighted destination to move. With **Move hints** enabled, dots mark legal moves and rings mark captures. To castle, select the king and click its marked destination or the corresponding rook. Select a completed game in the **Game library** and use **Previous** and **Next** to replay it. The app saves every move in `~/.chess-ception/games.sqlite` and resumes an unfinished game when reopened.
+
+## SCP-1875 commentary
+
+The optional dialogue runtime runs IBM Granite Micro Q6_K locally on the CPU. During a game, the commentary panel sits below the board on the left. Ask about the current position there or toggle **Auto** to receive reactions to new game events. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
+
+Chess runs with the normal JDK 21 setup. The dialogue feature additionally needs the native library and the IBM checkpoint. [Build, model setup, and verification](CPU-LLM-Integr.md)
 
 ## Import external games
 
@@ -64,3 +72,7 @@ The exported engine supports standard FEN and start-position move lists, move an
 ## License
 
 The original project code is licensed under the [MIT License](LICENSE). The bundled [Open Sans](desktop/src/main/resources/fonts/OpenSans-OFL.txt) and [Noto Sans Symbols 2](desktop/src/main/resources/fonts/OFL.txt) fonts carry their own SIL Open Font Licenses.
+
+## Logo assets
+
+The original knight artwork is also available as transparent PNGs at [32](docs/logo/chess-ception-32.png), [64](docs/logo/chess-ception-64.png), [128](docs/logo/chess-ception-128.png), [256](docs/logo/chess-ception-256.png), [512](docs/logo/chess-ception-512.png), and [1024](docs/logo/chess-ception-1024.png) pixels.
