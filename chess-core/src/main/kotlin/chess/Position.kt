@@ -2,13 +2,13 @@ package chess
 
 internal const val START = "rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR"
 
-internal data class Move(val from: Int, val to: Int, val promotion: Char = '.') {
+data class Move(val from: Int, val to: Int, val promotion: Char = '.') {
     override fun toString() = square(from) + square(to) + if (promotion == '.') "" else promotion.toString()
 }
 
-internal fun square(index: Int) = "${'a' + index % 8}${8 - index / 8}"
+fun square(index: Int) = "${'a' + index % 8}${8 - index / 8}"
 
-internal data class Position(
+data class Position(
     val board: String = START,
     val white: Boolean = true,
     val castles: String = "KQkq",

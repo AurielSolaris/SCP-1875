@@ -7,6 +7,8 @@ import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import java.util.jar.JarFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +26,10 @@ class EngineExportTest {
         writeEngineJar(output, training)
 
         JarFile(output.toFile()).use { archive ->
+            assertNotNull(archive.getJarEntry("chess/Position.class"))
+            assertNotNull(archive.getJarEntry("chess/FenKt.class"))
+            assertNotNull(archive.getJarEntry("chess/StandardRules.class"))
+            assertNull(archive.getJarEntry("chess/Store.class"))
             val restored = DataInputStream(archive.getInputStream(archive.getJarEntry(ENGINE_MODEL_RESOURCE))).use(MoveModel::read)
             assertTrue(restored.bonus(start, opening, start.key()) > 0)
             for (move in start.legalMoves()) {

@@ -22,3 +22,18 @@ ctest --test-dir inference/build --output-on-failure
 ```
 
 For each module extraction, run the full JVM build and move relevant tests with their owners. Keep the desktop smoke test in the final app. Run the native suite when changing the Granite build or integration. The native real-model JNI and CUDA tests require their separate runtime and hardware setup.
+
+## Stage 2 · Shared chess core
+
+`:chess-core` is a Kotlin/JVM 21 library with the board, move, standard rules, draw handling, FEN, and SAN. Its production dependency is the Kotlin standard library. Desktop depends on the core. Move-attempt records, their review labels, and the database transaction remain in desktop.
+
+The public types and notation functions keep the `chess` package. Pseudo-legal move generation stays internal to the core. Callers should validate untrusted moves with `StandardRules` before applying them. The position key, result strings, and notation keep their prior encoding.
+
+The standalone engine exporter now reads its allowlisted classes from the core and desktop artifacts. It still writes `chess.UciMainKt` in the manifest and the same model and engine-name resources. The frozen database and engine fixtures also retain their original bytes.
+
+Core tests own perft, move classification, special moves, draws, FEN, and SAN. The desktop tests still own move-attempt transactions, persistence compatibility, import/export, standalone UCI, and the gameplay smoke test.
+
+```sh
+./gradlew :chess-core:test :chess-core:jar
+./gradlew test build
+```

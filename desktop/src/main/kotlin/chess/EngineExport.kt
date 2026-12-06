@@ -18,12 +18,17 @@ internal fun writeEngineJar(destination: Path, model: MoveModel, engineName: Str
         mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
         mainAttributes[Attributes.Name.MAIN_CLASS] = "chess.UciMainKt"
     }
-    val engineClasses = setOf("ChessEngine", "MovePreference", "MoveModel", "MoveStats", "Position",
-        "PositionKt", "Move", "RuleSet", "StandardRules", "Violation", "FenPosition", "FenKt", "UciSearch", "UciMainKt")
+    val runtimeClasses = mapOf(
+        Position::class.java to setOf("Position", "PositionKt", "Move", "RuleSet", "StandardRules", "Violation",
+            "FenPosition", "FenKt"),
+        ChessEngine::class.java to setOf("ChessEngine", "MovePreference", "MoveModel", "MoveStats", "UciSearch", "UciMainKt"),
+    )
     JarOutputStream(Files.newOutputStream(destination).buffered(), manifest).use { output ->
-        copyRuntimeClasses(ChessEngine::class.java, output) { name ->
-            name.startsWith("chess/") && name.endsWith(".class") &&
-                name.removePrefix("chess/").substringBefore('$').removeSuffix(".class") in engineClasses
+        for ((origin, classes) in runtimeClasses) {
+            copyRuntimeClasses(origin, output) { name ->
+                name.startsWith("chess/") && name.endsWith(".class") &&
+                    name.removePrefix("chess/").substringBefore('$').removeSuffix(".class") in classes
+            }
         }
         copyRuntimeClasses(KotlinVersion::class.java, output) { name ->
             name.startsWith("kotlin/") || name == "META-INF/LICENSE.txt" || name == "META-INF/NOTICE.txt"

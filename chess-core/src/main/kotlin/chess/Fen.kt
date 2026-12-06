@@ -1,10 +1,10 @@
 package chess
 
-internal data class FenPosition(val position: Position, val fullmove: Int) {
+data class FenPosition(val position: Position, val fullmove: Int) {
     fun fen() = position.formatFen(fullmove)
 }
 
-internal fun Position.fen(ply: Int) = formatFen(ply / 2 + 1)
+fun Position.fen(ply: Int) = formatFen(ply / 2 + 1)
 
 private val FEN_EMPTY_SQUARES = Regex("\\.+")
 private fun Position.formatFen(fullmove: Int): String {
@@ -17,7 +17,7 @@ private fun Position.formatFen(fullmove: Int): String {
     return "$placement $side $rights $target $halfmoves $fullmove"
 }
 
-internal fun parseFen(fen: String): FenPosition {
+fun parseFen(fen: String): FenPosition {
     val fields = fen.trim().split(Regex("\\s+"))
     require(fields.size == 6) { "FEN must have six fields." }
     val ranks = fields[0].split('/')

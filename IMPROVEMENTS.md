@@ -31,7 +31,7 @@ From the project root, use the same Java harness with the class directory of eac
 ./gradlew :desktop:classes
 stdlib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/2.2.20" \
   -name 'kotlin-stdlib-2.2.20.jar' -print -quit)
-java -Xms512m -Xmx512m --class-path "desktop/build/classes/kotlin/main:$stdlib" benchmarks/SearchBenchmark.java
+java -Xms512m -Xmx512m --class-path "desktop/build/classes/kotlin/main:chess-core/build/classes/kotlin/main:$stdlib" benchmarks/SearchBenchmark.java
 ```
 
 ## Verification
