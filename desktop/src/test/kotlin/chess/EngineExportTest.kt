@@ -1,7 +1,10 @@
 package chess
 
 import java.io.DataInputStream
+import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 import java.util.jar.JarFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,10 +55,54 @@ class EngineExportTest {
             send("position fen 7k/6Q1/6K1/8/8/8/8/8 b - - 0 1")
             send("go depth 1")
             assertEquals("bestmove 0000", input.readLine())
+            send("position startpos moves e2e5")
+            assertTrue(input.readLine().startsWith("info string Invalid position:"))
+            send("go depth 1")
+            assertTrue(input.readLine().startsWith("info string Set a valid position"))
+            assertEquals("bestmove 0000", input.readLine())
+            send("ucinewgame")
+            send("position startpos")
+            send("go infinite searchmoves d2d4")
+            send("isready")
+            assertEquals("readyok", input.readLine())
+            send("stop")
+            assertEquals("bestmove d2d4", input.readLine())
+            send("go nodes 1 searchmoves g1f3")
+            assertEquals("bestmove g1f3", input.readLine())
             send("quit")
             assertEquals(0, process.waitFor())
         } finally {
             process.destroyForcibly()
         }
     }
+    @Test(timeout = 20000)
+    fun incompatibleModelExitsWithAnErrorOnStderrOnly() {
+        val source = folder.root.toPath().resolve("engine.jar")
+        writeEngineJar(source, MoveModel())
+        val broken = folder.root.toPath().resolve("broken.jar")
+        JarFile(source.toFile()).use { original ->
+            JarOutputStream(Files.newOutputStream(broken), original.manifest).use { output ->
+                for (entry in original.entries()) {
+                    if (entry.name == "META-INF/MANIFEST.MF") continue
+                    output.putNextEntry(JarEntry(entry.name))
+                    if (entry.name == ENGINE_MODEL_RESOURCE) {
+                        output.write(byteArrayOf(0, 1, 0))
+                    } else {
+                        original.getInputStream(entry).use { it.copyTo(output) }
+                    }
+                    output.closeEntry()
+                }
+            }
+        }
+        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val process = ProcessBuilder(java, "-jar", broken.toString()).start()
+        try {
+            assertEquals("", process.inputReader().readText())
+            assertTrue(process.errorReader().readText().contains("Unsupported engine model format"))
+            assertEquals(1, process.waitFor())
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
 }

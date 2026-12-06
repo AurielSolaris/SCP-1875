@@ -66,16 +66,32 @@ internal class MoveModel : MovePreference {
         fun read(input: DataInput): MoveModel {
             require(input.readUTF() == "Chess Ception Model 1") { "Unsupported engine model format." }
             val model = MoveModel()
-            repeat(input.readInt()) {
-                val name = input.readUTF()
-                model.features[name] = MoveStats(input.readInt(), input.readInt())
+            fun count(label: String): Int = input.readInt().also {
+                require(it >= 0) { "Invalid count for $label." }
             }
-            repeat(input.readInt()) {
+            repeat(count("features")) {
+                val name = input.readUTF()
+                val available = count("candidate observations")
+                val chosen = count("chosen observations")
+                require(name.length == 9 && available > 0 && chosen <= available && name !in model.features) {
+                    "Invalid or duplicate model feature."
+                }
+                model.features[name] = MoveStats(available, chosen)
+            }
+            repeat(count("positions")) {
                 val key = input.readUTF()
+                require(key.length in 72..80 && key !in model.positions) { "Invalid or duplicate model position." }
                 val counts = mutableMapOf<Move, Int>()
-                repeat(input.readInt()) {
+                val choices = count("moves for position")
+                require(choices in 1..256) { "Invalid number of moves for a model position." }
+                repeat(choices) {
                     val move = Move(input.readUnsignedByte(), input.readUnsignedByte(), input.readChar())
-                    counts[move] = input.readInt()
+                    val observations = count("move observations")
+                    require(move.from in 0..63 && move.to in 0..63 && move.from != move.to &&
+                        move.promotion in ".qrbn" && observations > 0 && move !in counts) {
+                        "Invalid or duplicate model move."
+                    }
+                    counts[move] = observations
                 }
                 model.positions[key] = counts
             }

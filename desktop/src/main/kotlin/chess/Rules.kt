@@ -59,16 +59,6 @@ internal object StandardRules : RuleSet {
     override fun outcome(history: List<Position>) = history.last().result(history)
 }
 
-internal fun Position.fen(ply: Int): String {
-    val placement = board.chunked(8).joinToString("/") { row ->
-        "\\.+".toRegex().replace(row) { it.value.length.toString() }
-    }
-    val side = if (white) "w" else "b"
-    val rights = castles.ifEmpty { "-" }
-    val target = if (ep < 0) "-" else square(ep)
-    return "$placement $side $rights $target $halfmoves ${ply / 2 + 1}"
-}
-
 internal enum class Review(val label: String) {
     UNREVIEWED("Unreviewed"), MISTAKE("Accidental move"), MISCLICK("Misclick"), EXPERIMENT("Experiment"),
 }

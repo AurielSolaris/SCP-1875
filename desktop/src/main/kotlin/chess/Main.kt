@@ -1,27 +1,19 @@
 package chess
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.loadSvgPainter
@@ -42,9 +34,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.awt.Dimension
 import java.awt.Component
@@ -55,24 +46,15 @@ import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import javax.swing.filechooser.FileNameExtensionFilter
 
-private val Ink = Color(0xFFE9F0EA)
-private val Muted = Color(0xFFABBDB0)
-private val Background = Color(0xFF111915)
-private val Panel = Color(0xFF1C2922)
-private val Mint = Color(0xFFA9E3AC)
-private val LightSquare = Color(0xFFD4DDC1)
-private val DarkSquare = Color(0xFF72917A)
-private val AccentSquare = Color(0xFFB7C66C)
-private val SelectedSquare = Color(0xFFF1D983)
-private val Shape = RoundedCornerShape(12.dp)
+internal val Ink = Color(0xFFE9F0EA)
+internal val Muted = Color(0xFFABBDB0)
+internal val Background = Color(0xFF111915)
+internal val Panel = Color(0xFF1C2922)
+internal val Mint = Color(0xFFA9E3AC)
+internal val Shape = RoundedCornerShape(12.dp)
 private const val UCI = "UCI engine"
 private enum class Screen { HOME, BOARD, LIBRARY, ATTEMPTS, TRAINING }
 
-private class PreparedTraining(val games: TrainingGames) {
-    private val processedImports = MutableStateFlow(0)
-    val importedProgress = processedImports.asStateFlow()
-    val model by lazy { Training(games) { processedImports.value = it } }
-}
 
 private val OpenSans = FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
     .map { weight ->
@@ -106,12 +88,22 @@ private fun appIcon() = LocalDensity.current.let { density ->
 }
 
 
+private data class WorkspaceData(
+    val store: Store,
+    val games: List<Game>,
+    val training: TrainingSettings?,
+    val lastImportedTraining: ImportedTrainingResult?,
+)
+
 fun main() = application {
-    val opened = remember {
-        runCatching {
-            val directory = Path.of(System.getProperty("user.home"), ".chess-ception")
-            Files.createDirectories(directory)
-            Store(directory.resolve("games.sqlite"))
+    val opened by produceState<Result<WorkspaceData>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val directory = Path.of(System.getProperty("user.home"), ".chess-ception")
+                Files.createDirectories(directory)
+                val store = Store(directory.resolve("games.sqlite"))
+                WorkspaceData(store, store.games(), store.trainingSettings(), store.importedTrainingResult())
+            }
         }
     }
     Window(onCloseRequest = ::exitApplication, title = "Chess Ception", icon = appIcon(),
@@ -121,18 +113,24 @@ fun main() = application {
             onPrimary = Background, onSurface = Ink, onBackground = Ink, error = Color(0xFFFFAAA0)),
             typography = AppTypography) {
             Surface(Modifier.fillMaxSize(), color = Background) {
-                opened.fold({ Workspace(it, window, ::exitApplication) }, {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Could not open game database. ${it.message}", color = MaterialTheme.colors.error)
-                    }
-                })
+                val data = opened
+                if (data == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else {
+                    data.fold({ Workspace(it, window, ::exitApplication) }, {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Could not open game database. ${it.message}", color = MaterialTheme.colors.error)
+                        }
+                    })
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
+private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit) {
+    val store = data.store
     val exportScope = rememberCoroutineScope()
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var exportError by remember { mutableStateOf(false) }
@@ -155,7 +153,7 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
         exporting = true
         exportMessage = null
         exportScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { writeExportFile(destination, replace, write) } }
+            val result = runInterruptible(Dispatchers.IO) { runCatching { writeExportFile(destination, replace, write) } }
             exportError = result.isFailure
             exportMessage = result.fold({ "Saved ${destination.fileName}" }, { "Export failed. ${it.message}" })
             exporting = false
@@ -166,10 +164,11 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
         exportFile(name, extension) { path -> Files.newBufferedWriter(path).use(write) }
 
     var screen by remember { mutableStateOf(Screen.HOME) }
-    var games by remember { mutableStateOf(store.games()) }
+    var games by remember { mutableStateOf(data.games) }
     var attempts by remember { mutableStateOf<List<MoveAttempt>>(emptyList()) }
     var humanSource by remember { mutableStateOf(games.firstOrNull { !it.imported }?.humanSource ?: "Human") }
     var recordingAttempt by remember { mutableStateOf(false) }
+    var savingGame by remember { mutableStateOf(false) }
     var attemptNotice by remember { mutableStateOf<String?>(null) }
     var active by remember { mutableStateOf(games.firstOrNull { !it.imported && it.result == null }) }
     var replay by remember { mutableStateOf<Game?>(null) }
@@ -195,7 +194,7 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
     var importUsername by remember { mutableStateOf("") }
     var libraryDataset by remember { mutableStateOf("") }
     var trainingSettings by remember {
-        mutableStateOf(store.trainingSettings() ?: TrainingSettings(humanSource = humanSource))
+        mutableStateOf(data.training ?: TrainingSettings(humanSource = humanSource))
     }
     var trainingBack by remember { mutableStateOf(Screen.HOME) }
     val gameSettings = trainingSettings.copy(datasetUsername = active?.datasetUsername ?: trainingSettings.datasetUsername)
@@ -203,7 +202,7 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
     val automaticTraining = remember(gamePlan) { PreparedTraining(gamePlan) }
     var preparedTraining by remember { mutableStateOf<PreparedTraining?>(null) }
     var displayedTraining by remember { mutableStateOf<PreparedTraining?>(null) }
-    var lastImportTraining by remember { mutableStateOf(store.importedTrainingResult()) }
+    var lastImportTraining by remember { mutableStateOf(data.lastImportedTraining) }
     var trainingNow by remember { mutableStateOf(false) }
     var trainingMessage by remember { mutableStateOf<String?>(null) }
     var trainingFailed by remember { mutableStateOf(false) }
@@ -244,7 +243,7 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
                         ?: automaticTraining.takeIf { it.games == plan }
                         ?: PreparedTraining(plan)
                     displayedTraining = prepared
-                    val model = withContext(Dispatchers.Default) { prepared.model }
+                    val model = runInterruptible(Dispatchers.Default) { prepared.model }
                     if (plan.imported.isNotEmpty()) {
                         val result = ImportedTrainingResult(settings.datasetUsername,
                             prepared.importedProgress.value, model.importedSamples)
@@ -329,19 +328,31 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
         if (showMoveHints && humanTurn) moveHints(position, legal, selected) else emptyMap()
     }
 
-    fun save(game: Game) {
-        active = store.save(game)
-        games = listOf(active!!) + games.filter { it.id != active!!.id }
+    fun showSavedGame(saved: Game) {
+        active = saved
+        games = listOf(saved) + games.filter { it.id != saved.id }
         selected = null
         promotions = emptyList()
         error = null
     }
 
-    fun play(game: Game, move: Move) {
-        val before = game.positions()
-        check(StandardRules.validate(before.last(), move) == null) { "The engine returned an illegal move." }
-        val next = StandardRules.apply(before.last(), move)
-        save(game.copy(moves = game.moves + move, result = StandardRules.outcome(before + next)))
+    fun save(game: Game, expected: Game? = null) {
+        savingGame = true
+        exportScope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    if (expected == null) store.save(game) else store.updateGame(expected, game)
+                }
+                showSavedGame(saved)
+                if (expected == null) replay = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message
+            } finally {
+                savingGame = false
+            }
+        }
     }
 
     fun attempt(move: Move) {
@@ -353,9 +364,7 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
                 val recorded = withContext(Dispatchers.IO) { store.recordHumanAttempt(game, move) }
                 val reason = recorded.attempt.violation
                 if (reason == null) {
-                    active = recorded.game
-                    games = listOf(recorded.game) + games.filter { it.id != recorded.game.id }
-                    selected = null
+                    showSavedGame(recorded.game)
                     attemptNotice = null
                 } else {
                     attemptNotice = "${reason.label}. Attempt recorded."
@@ -377,17 +386,17 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
         if (game.result != null || current.white == game.humanWhite) return@LaunchedEffect
         thinking = true
         try {
-            val move = withContext(Dispatchers.IO) {
+            val move = runInterruptible(if (game.opponent == UCI) Dispatchers.IO else Dispatchers.Default) {
                 when (game.opponent) {
                     CUSTOM -> {
                         check(unlocked) { "Complete ten reference games first." }
-                        ChessEngine.choose(current, game.difficulty.depth, gameTraining.model)
+                        ChessEngine.choose(current, game.difficulty.depth, gameTraining.model) { Thread.currentThread().isInterrupted }
                     }
                     UCI -> referenceMove(game.executable, game.moves, current, game.difficulty)
-                    else -> ChessEngine.choose(current, game.difficulty.depth)
+                    else -> ChessEngine.choose(current, game.difficulty.depth) { Thread.currentThread().isInterrupted }
                 }
             }
-            play(game, move)
+            showSavedGame(withContext(Dispatchers.IO) { store.saveEngineMove(game, move) })
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -587,7 +596,7 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     val boardSize = minOf(maxWidth, maxHeight)
-                    val chooseSquare: ((Int) -> Unit)? = if (humanTurn && !recordingAttempt) {
+                    val chooseSquare: ((Int) -> Unit)? = if (humanTurn && !recordingAttempt && !savingGame) {
                         { index ->
                             val from = selected
                             val piece = position.board[index]
@@ -672,9 +681,8 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
                                 humanWhite = humanWhite, difficulty = difficulty,
                                 humanSource = humanSource.trim().ifBlank { "Human" },
                                 datasetUsername = if (opponent == CUSTOM) trainingSettings.datasetUsername else ""))
-                            replay = null
                         }.onFailure { error = it.message }
-                    }, enabled = (active == null || active?.result != null) &&
+                    }, enabled = !savingGame && (active == null || active?.result != null) &&
                         (opponent != UCI || executable.isNotBlank()) && (opponent != CUSTOM || unlocked && !trainingNow),
                         modifier = Modifier.fillMaxWidth()) { Text("New game") }
                     if (active != null && active?.result == null) {
@@ -682,9 +690,9 @@ private fun Workspace(store: Store, owner: Component, onQuit: () -> Unit) {
                             runCatching {
                                 val game = active!!
                                 val score = if (game.humanWhite) "0-1" else "1-0"
-                                save(game.copy(result = "$score · Resignation"))
+                                save(game.copy(result = "$score · Resignation"), expected = game)
                             }.onFailure { error = it.message }
-                        }, enabled = !thinking && !recordingAttempt) { Text("Resign") }
+                        }, enabled = !thinking && !recordingAttempt && !savingGame) { Text("Resign") }
                     }
                     error?.let {
                         Text(it, color = MaterialTheme.colors.error, fontSize = 12.sp)
@@ -770,158 +778,6 @@ private fun Home(active: Game?, completed: Int, saved: Int, onPlay: () -> Unit, 
 }
 
 @Composable
-private fun TrainingPage(
-    settings: TrainingSettings,
-    games: List<Game>,
-    datasets: List<String>,
-    completed: Int,
-    working: Boolean,
-    message: String?,
-    failed: Boolean,
-    progress: PreparedTraining?,
-    lastImportTraining: ImportedTrainingResult?,
-    exporting: Boolean,
-    exportMessage: String?,
-    exportError: Boolean,
-    onExport: (TrainingSettings) -> Unit,
-    onBack: () -> Unit,
-    onLibrary: () -> Unit,
-    onApply: (TrainingSettings, Boolean) -> Unit,
-) {
-    var dataset by remember(settings) { mutableStateOf(settings.datasetUsername) }
-    var player by remember(settings) { mutableStateOf(settings.humanSource) }
-    var importedLimit by remember(settings) { mutableStateOf(settings.importedLimit?.toString().orEmpty()) }
-    var humanLimit by remember(settings) { mutableStateOf(settings.humanLimit?.toString().orEmpty()) }
-    var referenceLimit by remember(settings) { mutableStateOf(settings.referenceLimit?.toString().orEmpty()) }
-    val valid = listOf(importedLimit, humanLimit, referenceLimit).all { it.isEmpty() || it.toIntOrNull() != null }
-    val draft = TrainingSettings(dataset, player, importedLimit.toIntOrNull(),
-        humanLimit.toIntOrNull(), referenceLimit.toIntOrNull())
-    val available = remember(games, dataset, player) { trainingGames(games, draft) }
-    val planned = available.limitedBy(draft)
-    val players = remember(games, settings.humanSource) {
-        (games.asSequence().filterNot(Game::imported).map(Game::humanSource) + sequenceOf(settings.humanSource))
-            .distinctBy(::normalizedUsername).sorted().toList()
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onBack) { Text("← Back") }
-            Spacer(Modifier.weight(1f))
-            TextButton(onLibrary) { Text("Game library") }
-        }
-        Text("Custom engine", fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
-        Text(if (completed >= MIN_GAMES) "Custom play unlocked"
-            else "Play unlocks after $MIN_GAMES reference games · $completed completed", color = Muted)
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1.15f).background(Panel, Shape).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Training sources", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text("Enter a game limit for each source. Blank uses all available games. Zero skips that source.",
-                    color = Muted, fontSize = 13.sp)
-
-                Text("Imported games", fontWeight = FontWeight.SemiBold)
-                DatasetPicker("All imports", datasets, dataset, enabled = !working) { dataset = it }
-                TrainingLimitField(importedLimit, { importedLimit = it }, available.imported.size, !working)
-
-                Divider(color = Muted.copy(alpha = .2f))
-                Text("My moves", fontWeight = FontWeight.SemiBold)
-                if (players.size > 1) {
-                    DatasetPicker(null, players, player, enabled = !working) { player = it }
-                } else {
-                    Text(player, color = Muted, fontSize = 13.sp)
-                }
-                TrainingLimitField(humanLimit, { humanLimit = it }, available.human.size, !working)
-
-                Divider(color = Muted.copy(alpha = .2f))
-                Text("Reference opponent moves", fontWeight = FontWeight.SemiBold)
-                TrainingLimitField(referenceLimit, { referenceLimit = it }, available.reference.size, !working)
-            }
-
-            Column(Modifier.weight(.85f).background(Panel, Shape).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Games to use", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                TrainingSourceCount("Imported", planned.imported.size, available.imported.size)
-                TrainingSourceCount("My moves", planned.human.size, available.human.size)
-                TrainingSourceCount("Reference opponents", planned.reference.size, available.reference.size)
-                Text("Limits use the most recently added games. Your moves and the reference opponent’s moves can come from the same game.",
-                    color = Muted, fontSize = 13.sp)
-                Button({ onApply(draft, true) }, enabled = valid && !working,
-                    modifier = Modifier.fillMaxWidth()) { Text("Train now") }
-                OutlinedButton({ onApply(draft, false) }, enabled = valid && !working && draft != settings,
-                    modifier = Modifier.fillMaxWidth()) { Text("Save settings") }
-                OutlinedButton({ onExport(draft) }, enabled = valid && !working && !exporting,
-                    modifier = Modifier.fillMaxWidth()) { Text(if (exporting) "Exporting engine…" else "Export engine") }
-                exportMessage?.let { Text(it, color = if (exportError) MaterialTheme.colors.error else Mint, fontSize = 13.sp) }
-                ImportedTrainingProgress(progress, lastImportTraining)
-                if (progress == null && lastImportTraining == null && planned.imported.isNotEmpty() && !working) {
-                    Text("Imported training ready · ${planned.imported.size} games", color = Muted, fontSize = 13.sp)
-                }
-                if (working && progress?.games?.imported.isNullOrEmpty()) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                message?.let { Text(it, color = if (failed) MaterialTheme.colors.error else Mint, fontSize = 13.sp) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImportedTrainingProgress(training: PreparedTraining?, lastRun: ImportedTrainingResult?) {
-    val total = training?.games?.imported?.size ?: lastRun?.gamesProcessed ?: 0
-    if (total == 0) return
-    val processed = if (training != null) {
-        key(training) { training.importedProgress.collectAsState().value }
-    } else total
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (training == null) "Last imported training" else "Imported training progress",
-                fontSize = 13.sp, color = Muted)
-            Text("$processed / $total games", fontSize = 13.sp)
-        }
-        LinearProgressIndicator(progress = processed.toFloat() / total, modifier = Modifier.fillMaxWidth())
-        if (training == null && lastRun != null) {
-            val dataset = lastRun.datasetUsername.ifEmpty { "All imports" }
-            Text("$dataset · ${lastRun.movesLearned} moves learned", color = Muted, fontSize = 13.sp)
-        }
-    }
-}
-
-@Composable
-private fun TrainingLimitField(value: String, onChange: (String) -> Unit, available: Int, enabled: Boolean) {
-    OutlinedTextField(value, { next -> if (next.length <= 10 && next.all { it in '0'..'9' }) onChange(next) },
-        label = { Text("Game limit") }, placeholder = { Text("All $available games") },
-        singleLine = true, enabled = enabled, isError = value.isNotEmpty() && value.toIntOrNull() == null,
-        modifier = Modifier.fillMaxWidth())
-}
-
-@Composable
-private fun TrainingSourceCount(label: String, selected: Int, available: Int) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = Muted, fontSize = 13.sp)
-        Text("$selected of $available", fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun DatasetPicker(allLabel: String?, datasets: List<String>, selected: String,
-                          enabled: Boolean = true, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton({ expanded = true }, enabled = enabled) { Text(selected.ifEmpty { allLabel.orEmpty() }) }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            for (dataset in if (allLabel == null) datasets else listOf("") + datasets) {
-                DropdownMenuItem(onClick = { onSelect(dataset); expanded = false }) {
-                    Text(dataset.ifEmpty { allLabel.orEmpty() })
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun GameList(games: List<Game>, onOpen: (Game) -> Unit,
                      onExport: ((Game) -> Unit)? = null, showExport: Boolean = false) {
     if (games.isEmpty()) Text("Your games will appear here.", color = Muted, fontSize = 13.sp)
@@ -946,96 +802,5 @@ private fun GameList(games: List<Game>, onOpen: (Game) -> Unit,
             }
             Divider(color = Muted.copy(alpha = .15f))
         }
-    }
-}
-
-private const val PIECES = "KQRBNPkqrbnp"
-private const val SYMBOLS = "♚♛♜♝♞♟♚♛♜♝♞♟"
-private val PieceFont = FontFamily(Font("fonts/NotoSansSymbols2-Regular.ttf"))
-
-@Composable
-private fun Board(position: Position, whiteSide: Boolean, selected: Int?, targets: Map<Int, MoveHint>,
-                  last: Move?, modifier: Modifier, onClick: ((Int) -> Unit)? = null) {
-    BoxWithConstraints(modifier.border(1.dp, Muted.copy(alpha = .35f))) {
-        val tile = maxWidth / 8
-        val font = (tile.value * .71).sp
-        Column {
-            for (row in 0..7) {
-                Row {
-                    for (file in 0..7) {
-                        val visual = row * 8 + file
-                        val index = if (whiteSide) visual else 63 - visual
-                        val piece = position.board[index]
-                        val color = when {
-                            index == selected -> SelectedSquare
-                            index == last?.from || index == last?.to -> AccentSquare
-                            (row + file) % 2 == 0 -> LightSquare
-                            else -> DarkSquare
-                        }
-                        val hint = targets[index]
-                        val tileModifier = Modifier.size(tile).background(color)
-                        Box(if (onClick == null) tileModifier else tileModifier
-                            .semantics { contentDescription = squareDescription(index, piece, index == selected, hint) }
-                            .clickable { onClick(index) }) {
-                            if (file == 0) Text(square(index).last().toString(),
-                                Modifier.align(Alignment.TopStart).padding(3.dp).clearAndSetSemantics {}, color = Background, fontSize = 10.sp)
-                            if (row == 7) Text(square(index).first().toString(),
-                                Modifier.align(Alignment.BottomEnd).padding(3.dp).clearAndSetSemantics {}, color = Background, fontSize = 10.sp)
-                            if (piece != '.') {
-                                val glyph = SYMBOLS[PIECES.indexOf(piece)].toString()
-                                if (piece.isUpperCase()) {
-                                    for ((dx, dy) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) {
-                                        Text(glyph, Modifier.align(Alignment.Center).offset(dx.dp, dy.dp).clearAndSetSemantics {},
-                                            color = Background, fontSize = font, fontFamily = PieceFont)
-                                    }
-                                }
-                                Text(glyph, Modifier.align(Alignment.Center).clearAndSetSemantics {},
-                                    color = if (piece.isUpperCase()) Color(0xFFFFF8E8) else Background,
-                                    fontSize = font, fontFamily = PieceFont)
-                            }
-                            if (hint == MoveHint.CASTLE) {
-                                Text(if (index % 8 == 6) "O-O" else "O-O-O",
-                                    Modifier.align(Alignment.Center).clearAndSetSemantics {},
-                                    color = Background, fontWeight = FontWeight.Bold, fontSize = (tile.value * .21f).sp)
-                            } else if (hint != null) {
-                                Canvas(Modifier.matchParentSize()) {
-                                    val side = size.minDimension
-                                    val contrast = Background.copy(alpha = .64f)
-                                    if (hint == MoveHint.CAPTURE) {
-                                        drawCircle(contrast, side * .42f, style = Stroke(width = side * .07f))
-                                        drawCircle(Ink.copy(alpha = .85f), side * .42f, style = Stroke(width = side * .026f))
-                                    } else {
-                                        drawCircle(contrast, side * .112f)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-private fun squareDescription(index: Int, piece: Char, selected: Boolean, hint: MoveHint?): String = buildString {
-    append(square(index))
-    if (piece != '.') {
-        val name = when (piece.lowercaseChar()) {
-            'k' -> "king"
-            'q' -> "queen"
-            'r' -> "rook"
-            'b' -> "bishop"
-            'n' -> "knight"
-            else -> "pawn"
-        }
-        append(if (piece.isUpperCase()) ", white " else ", black ").append(name)
-    }
-    if (selected) append(", selected")
-    when (hint) {
-        MoveHint.CAPTURE -> append(", legal capture")
-        MoveHint.MOVE -> append(", legal move")
-        MoveHint.CASTLE -> append(if (index % 8 == 6) ", castle kingside" else ", castle queenside")
-        null -> Unit
     }
 }

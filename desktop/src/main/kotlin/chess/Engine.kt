@@ -1,8 +1,5 @@
 package chess
 
-import java.io.File
-import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 internal enum class Difficulty(val label: String, val depth: Int, val moveTimeMs: Int, val uciSkill: Int) {
@@ -32,6 +29,8 @@ internal class Training(games: TrainingGames, onImportedProgress: (Int) -> Unit 
             val whiteName = normalizedUsername(if (game.humanWhite) game.humanSource else game.opponent)
             val blackName = normalizedUsername(if (game.humanWhite) game.opponent else game.humanSource)
             val player = if (white) whiteName else blackName
+            // The default pool omits our own engine's moves when a replay is re-imported.
+            if (game.datasetUsername.isEmpty() && player == normalizedUsername(CUSTOM)) return false
             return (game.datasetUsername.isEmpty() || game.datasetUsername == player) &&
                 importedSides.add(ImportedSide(whiteName, blackName, game.moves, white))
         }
@@ -49,6 +48,7 @@ internal class Training(games: TrainingGames, onImportedProgress: (Int) -> Unit 
     }
 
     private fun learn(game: Game, whiteMoves: Boolean, blackMoves: Boolean): Int {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Training stopped")
         if (!whiteMoves && !blackMoves) return 0
         var learned = 0
         var position = Position()
@@ -71,21 +71,41 @@ internal object ChessEngine {
     private val values = mapOf('p' to 100, 'n' to 320, 'b' to 335, 'r' to 500, 'q' to 900)
 
     fun choose(position: Position, depth: Int, training: MovePreference? = null, rules: RuleSet = StandardRules,
-               shouldStop: () -> Boolean = { false }): Move {
-        val key = position.key()
-        return ordered(position, rules.candidates(position)).maxBy { move ->
-            val score = -search(rules.apply(position, move), depth - 1, -MATE, MATE, 1, rules, shouldStop)
-            if (abs(score) > MATE / 2) score else score + (training?.bonus(position, move, key) ?: 0)
+               shouldStop: () -> Boolean = { false }): Move =
+        chooseAmong(position, rules.candidates(position), depth, training, rules, shouldStop)
+
+    fun chooseAmong(position: Position, candidates: List<Move>, depth: Int, training: MovePreference?,
+                    rules: RuleSet = StandardRules, shouldStop: () -> Boolean): Move {
+        require(depth > 0) { "Search depth must be positive." }
+        require(candidates.isNotEmpty()) { "Position has no legal move to search." }
+        val key = if (training == null) "" else position.key()
+        val orderedMoves = ordered(position, candidates)
+        var bestMove = orderedMoves.first()
+        var bestScore = -MATE
+        for (move in orderedMoves) {
+            // A trained root bonus can change the ordering independently of the search score.
+            val alpha = if (training == null) bestScore else -MATE
+            val score = -search(rules.apply(position, move), depth - 1, -MATE, -alpha, 1, rules, shouldStop)
+            val adjusted = if (abs(score) > MATE / 2) score else score + (training?.bonus(position, move, key) ?: 0)
+            if (adjusted > bestScore) {
+                bestMove = move
+                bestScore = adjusted
+            }
         }
+        return bestMove
     }
 
     private fun search(position: Position, depth: Int, alpha: Int, beta: Int, ply: Int, rules: RuleSet,
                        shouldStop: () -> Boolean): Int {
         if (shouldStop()) throw InterruptedException("Search stopped")
+        if (depth == 0) {
+            val hasMove = if (rules === StandardRules) position.hasLegalMove() else rules.candidates(position).isNotEmpty()
+            if (!hasMove) return if (position.inCheck()) -MATE + ply else 0
+            return if (position.halfmoves >= 100 || position.insufficientMaterial()) 0 else evaluate(position)
+        }
         val moves = rules.candidates(position)
         if (moves.isEmpty()) return if (position.inCheck()) -MATE + ply else 0
-        if (position.halfmoves >= 100) return 0
-        if (depth == 0) return evaluate(position)
+        if (position.halfmoves >= 100 || position.insufficientMaterial()) return 0
         var best = -MATE
         for (move in ordered(position, moves)) {
             best = maxOf(best, -search(rules.apply(position, move), depth - 1, -beta, -maxOf(alpha, best), ply + 1, rules, shouldStop))
@@ -95,7 +115,7 @@ internal object ChessEngine {
     }
 
     private fun ordered(position: Position, moves: List<Move>) = moves.sortedByDescending { move ->
-        (values[position.board[move.to].lowercaseChar()] ?: 0) * 10 +
+        (values[position.capturedPiece(move).lowercaseChar()] ?: 0) * 10 +
             (values[move.promotion] ?: 0) - (values[position.board[move.from].lowercaseChar()] ?: 0)
     }
 
@@ -119,85 +139,4 @@ internal object ChessEngine {
         }
         return score
     }
-}
-
-private val SkillOption = Regex(
-    """option name Skill Level type spin default -?\d+ min (-?\d+) max (-?\d+)""",
-    RegexOption.IGNORE_CASE,
-)
-
-internal fun referenceMove(executable: String, moves: List<Move>, position: Position,
-                           difficulty: Difficulty = Difficulty.STANDARD): Move {
-    val command = if (executable.endsWith(".jar", ignoreCase = true)) {
-        listOf(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", executable)
-    } else listOf(executable)
-    val process = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-    val watchdog = Thread {
-        if (!process.waitFor(20, TimeUnit.SECONDS)) process.destroyForcibly()
-    }.apply { isDaemon = true; start() }
-    try {
-        process.inputStream.bufferedReader().use { input ->
-            process.outputStream.bufferedWriter().use { output ->
-                fun send(command: String) {
-                    output.write(command)
-                    output.newLine()
-                    output.flush()
-                }
-                var skill: Int? = null
-                fun await(prefix: String): String = input.lineSequence().firstOrNull { line ->
-                    if (prefix == "uciok") {
-                        val bounds = SkillOption.matchEntire(line.trim())?.groupValues
-                        val min = bounds?.get(1)?.toIntOrNull()
-                        val max = bounds?.get(2)?.toIntOrNull()
-                        if (min != null && max != null && min <= max) skill = difficulty.uciSkill.coerceIn(min, max)
-                    }
-                    line == prefix || line.startsWith("$prefix ")
-                } ?: error("UCI engine stopped or timed out")
-                send("uci")
-                await("uciok")
-                skill?.let { send("setoption name Skill Level value $it") }
-                send("isready")
-                await("readyok")
-                send("position startpos" + if (moves.isEmpty()) "" else " moves " + moves.joinToString(" "))
-                send("go movetime ${difficulty.moveTimeMs}")
-                val response = await("bestmove").split(Regex("\\s+")).getOrNull(1)
-                return position.legalMoves().firstOrNull { it.toString() == response }
-                    ?: error("UCI engine returned an illegal move: $response")
-            }
-        }
-    } finally {
-        process.destroyForcibly()
-        watchdog.join(1000)
-    }
-}
-
-internal fun detectStockfish(
-    searchPath: String = System.getenv("PATH").orEmpty(),
-    home: File = File(System.getProperty("user.home")),
-    architecture: String = System.getProperty("os.arch"),
-    operatingSystem: String = System.getProperty("os.name"),
-): String? {
-    val executableName = if (operatingSystem.startsWith("Windows", ignoreCase = true)) "stockfish.exe" else "stockfish"
-    val pathDirectories = searchPath.split(File.pathSeparator).filter(String::isNotBlank).map(::File)
-    val commonDirectories = listOf(File(home, ".local/bin"), File("/usr/local/bin"), File("/usr/games"), File("/usr/bin"))
-    (pathDirectories + commonDirectories).asSequence()
-        .map { File(it, executableName) }
-        .firstOrNull { it.isFile && it.canExecute() }
-        ?.let { return it.absolutePath }
-
-    if (operatingSystem != "Linux") return null
-    val releaseName = when (architecture.lowercase()) {
-        "amd64", "x86_64" -> "stockfish-linux-x86-64-universal"
-        "aarch64", "arm64" -> "stockfish-linux-arm64-universal"
-        "riscv64" -> "stockfish-linux-riscv64-universal"
-        else -> null
-    }
-    val installs = File(home, ".local/opt").listFiles().orEmpty()
-        .filter { it.isDirectory && (it.name == "stockfish" ||
-            it.name.startsWith("stockfish-") && it.name.substringAfter("stockfish-").toIntOrNull() != null) }
-        .sortedByDescending { it.name.substringAfter("stockfish-").toIntOrNull() ?: Int.MAX_VALUE }
-    return installs.asSequence()
-        .flatMap { it.walkTopDown().maxDepth(3) }
-        .firstOrNull { it.isFile && it.canExecute() && (it.name == releaseName || it.name == executableName) }
-        ?.absolutePath
 }

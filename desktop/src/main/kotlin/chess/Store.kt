@@ -1,8 +1,8 @@
 package chess
 
 import java.nio.file.Path
-import java.sql.DriverManager
 import java.sql.Connection
+import org.sqlite.SQLiteConfig
 
 internal const val CUSTOM = "Custom engine"
 internal const val BASELINE = "Built-in reference"
@@ -19,6 +19,7 @@ internal data class Game(
     val humanSource: String = "Human",
     val imported: Boolean = false,
     val datasetUsername: String = "",
+    val sourceUrl: String = "",
 ) {
     fun positions() = moves.runningFold(Position()) { position, move -> position.play(move) }
     val reference get() = !imported && opponent != CUSTOM
@@ -27,9 +28,21 @@ internal data class Game(
 internal class Store(path: Path) {
     private val url = "jdbc:sqlite:$path"
 
+    private fun connect(): Connection = SQLiteConfig().apply {
+        enforceForeignKeys(true)
+        setBusyTimeout(5_000)
+        setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE)
+    }.createConnection(url)
+
     init {
-        DriverManager.getConnection(url).use { db ->
-            db.createStatement().use {
+        connect().use { db ->
+            db.createStatement().use migration@{
+                val version = it.executeQuery("PRAGMA user_version").use { rows ->
+                    check(rows.next())
+                    rows.getInt(1)
+                }
+                require(version in 0..2) { "Unsupported game database version $version. Use a newer app." }
+                if (version == 2) return@migration
                 it.execute("BEGIN IMMEDIATE")
                 it.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS games (
@@ -58,6 +71,9 @@ internal class Store(path: Path) {
                     it.executeUpdate("ALTER TABLE games ADD COLUMN dataset_username TEXT NOT NULL DEFAULT ''")
                     it.executeUpdate("DROP INDEX IF EXISTS imported_game_identity")
                 }
+                if ("source_url" !in gameColumns) it.executeUpdate(
+                    "ALTER TABLE games ADD COLUMN source_url TEXT NOT NULL DEFAULT ''"
+                )
                 it.executeUpdate("""
                     CREATE UNIQUE INDEX IF NOT EXISTS imported_game_dataset_identity
                     ON games(human_source, opponent, moves, dataset_username) WHERE imported = 1
@@ -95,12 +111,13 @@ internal class Store(path: Path) {
                         moves_learned INTEGER NOT NULL CHECK (moves_learned >= 0)
                     )
                 """.trimIndent())
+                it.execute("PRAGMA user_version = 2")
                 it.execute("COMMIT")
             }
         }
     }
 
-    fun importedTrainingResult(): ImportedTrainingResult? = DriverManager.getConnection(url).use { db ->
+    fun importedTrainingResult(): ImportedTrainingResult? = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM imported_training_result WHERE id = 1").use { rows ->
                 if (rows.next()) ImportedTrainingResult(
@@ -111,7 +128,7 @@ internal class Store(path: Path) {
     }
 
     fun saveImportedTrainingResult(result: ImportedTrainingResult) {
-        DriverManager.getConnection(url).use { db ->
+        connect().use { db ->
             db.prepareStatement("""
                 INSERT INTO imported_training_result (id, dataset_username, games_processed, moves_learned)
                 VALUES (1, ?, ?, ?)
@@ -128,7 +145,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun trainingSettings(): TrainingSettings? = DriverManager.getConnection(url).use { db ->
+    fun trainingSettings(): TrainingSettings? = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM training_settings WHERE id = 1").use { rows ->
                 if (rows.next()) TrainingSettings(
@@ -143,7 +160,7 @@ internal class Store(path: Path) {
     }
 
     fun saveTrainingSettings(settings: TrainingSettings) {
-        DriverManager.getConnection(url).use { db ->
+        connect().use { db ->
             db.prepareStatement("""
                 INSERT INTO training_settings
                     (id, dataset_username, human_source, imported_limit, human_limit, reference_limit)
@@ -163,18 +180,37 @@ internal class Store(path: Path) {
         }
     }
 
-    fun save(game: Game): Game = DriverManager.getConnection(url).use { save(it, game) }
+    fun save(game: Game): Game = connect().use { save(it, game) }
 
     private fun save(db: Connection, game: Game): Game = checkNotNull(writeGame(db, game))
 
-    private fun writeGame(db: Connection, game: Game, skipDuplicate: Boolean = false): Game? {
+    fun updateGame(expected: Game, updated: Game): Game = connect().use { db ->
+        require(expected.id > 0 && expected.id == updated.id)
+        checkNotNull(writeGame(db, updated, expected = expected)) {
+            "The saved game changed in another session. Reopen the game before continuing."
+        }
+    }
+
+    fun saveEngineMove(game: Game, move: Move): Game {
+        val history = game.positions()
+        val position = history.last()
+        check(!game.imported && game.result == null && position.white != game.humanWhite) { "No engine move is due." }
+        check(StandardRules.validate(position, move) == null) { "The engine returned an illegal move." }
+        val next = StandardRules.apply(position, move)
+        return updateGame(game, game.copy(moves = game.moves + move, result = StandardRules.outcome(history + next)))
+    }
+
+    private fun writeGame(db: Connection, game: Game, skipDuplicate: Boolean = false, expected: Game? = null): Game? {
         val conflict = if (skipDuplicate)
             " ON CONFLICT(human_source, opponent, moves, dataset_username) WHERE imported = 1 DO NOTHING" else ""
         val sql = if (game.id == 0L)
-            "INSERT INTO games (opponent, executable, human_white, moves, result, difficulty, human_source, imported, dataset_username) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)$conflict RETURNING id"
-        else "UPDATE games SET opponent=?, executable=?, human_white=?, moves=?, result=?, difficulty=?, " +
-            "human_source=?, imported=?, dataset_username=? WHERE id=? RETURNING id"
+            "INSERT INTO games (opponent, executable, human_white, moves, result, difficulty, human_source, imported, dataset_username, source_url) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)$conflict RETURNING id"
+        else {
+            val condition = if (expected == null) "" else " AND moves=? AND result IS ?"
+            "UPDATE games SET opponent=?, executable=?, human_white=?, moves=?, result=?, difficulty=?, " +
+                "human_source=?, imported=?, dataset_username=?, source_url=? WHERE id=?$condition RETURNING id"
+        }
         return db.prepareStatement(sql).use { statement ->
             statement.setString(1, game.opponent)
             statement.setString(2, game.executable)
@@ -185,19 +221,37 @@ internal class Store(path: Path) {
             statement.setString(7, game.humanSource)
             statement.setBoolean(8, game.imported)
             statement.setString(9, game.datasetUsername)
-            if (game.id != 0L) statement.setLong(10, game.id)
+            statement.setString(10, game.sourceUrl)
+            if (game.id != 0L) statement.setLong(11, game.id)
+            if (expected != null) {
+                statement.setString(12, expected.moves.joinToString(" "))
+                statement.setString(13, expected.result)
+            }
             statement.executeQuery().use {
                 if (it.next()) game.copy(id = it.getLong(1)) else null
             }
         }
     }
 
-    fun importGames(games: List<Game>): List<Game> = DriverManager.getConnection(url).use { db ->
+    fun importGames(games: List<Game>): List<Game> = connect().use { db ->
         db.autoCommit = false
         try {
+            val known = db.createStatement().use { statement ->
+                statement.executeQuery("""
+                    SELECT human_source, opponent, human_white, moves, dataset_username FROM games WHERE imported = 1
+                """.trimIndent()).use { rows ->
+                    buildSet {
+                        while (rows.next()) add(importIdentity(rows.getString("human_source"), rows.getString("opponent"),
+                            rows.getBoolean("human_white"), rows.getString("moves"), rows.getString("dataset_username")))
+                    }
+                }
+            }.toMutableSet()
             val inserted = games.mapNotNull { game ->
                 require(game.id == 0L && game.imported)
-                writeGame(db, game, skipDuplicate = true)
+                val normalized = game.copy(datasetUsername = normalizedUsername(game.datasetUsername))
+                val key = importIdentity(normalized.humanSource, normalized.opponent, normalized.humanWhite,
+                    normalized.moves.joinToString(" "), normalized.datasetUsername)
+                if (known.add(key)) writeGame(db, normalized, skipDuplicate = true) else null
             }
             db.commit()
             inserted
@@ -207,7 +261,17 @@ internal class Store(path: Path) {
         }
     }
 
-    fun recordHumanAttempt(game: Game, move: Move): RecordedAttempt = DriverManager.getConnection(url).use { db ->
+    private data class ImportedGame(val white: String, val black: String, val moves: String, val dataset: String)
+
+    private fun importIdentity(human: String, opponent: String, humanWhite: Boolean, moves: String, dataset: String) =
+        ImportedGame(
+            normalizedUsername(if (humanWhite) human else opponent),
+            normalizedUsername(if (humanWhite) opponent else human),
+            moves,
+            normalizedUsername(dataset),
+        )
+
+    fun recordHumanAttempt(game: Game, move: Move): RecordedAttempt = connect().use { db ->
         val history = game.positions()
         val position = history.last()
         check(game.id > 0 && !game.imported && game.result == null && position.white == game.humanWhite) { "No human move is due." }
@@ -263,7 +327,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun attempts(): List<MoveAttempt> = DriverManager.getConnection(url).use { db ->
+    fun attempts(): List<MoveAttempt> = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM move_attempts ORDER BY id DESC").use { rows ->
                 buildList {
@@ -278,7 +342,7 @@ internal class Store(path: Path) {
         }
     }
 
-    fun reviewAttempt(id: Long, review: Review) = DriverManager.getConnection(url).use { db ->
+    fun reviewAttempt(id: Long, review: Review) = connect().use { db ->
         db.prepareStatement("UPDATE move_attempts SET review=? WHERE id=? AND violation IS NOT NULL").use {
             it.setString(1, review.name)
             it.setLong(2, id)
@@ -286,25 +350,32 @@ internal class Store(path: Path) {
         }
     }
 
-    fun games(): List<Game> = DriverManager.getConnection(url).use { db ->
+    fun games(): List<Game> = connect().use { db ->
         db.createStatement().use { statement ->
             statement.executeQuery("SELECT * FROM games ORDER BY id DESC").use { rows ->
                 buildList {
                     while (rows.next()) {
-                        val moves = rows.getString("moves").split(' ').filter(String::isNotEmpty).map {
-                            fun index(offset: Int) = (8 - it[offset + 1].digitToInt()) * 8 + (it[offset] - 'a')
-                            Move(index(0), index(2), it.getOrElse(4) { '.' })
+                        val id = rows.getLong("id")
+                        val moves = rows.getString("moves").split(' ').filter(String::isNotEmpty).map { token ->
+                            check(STORED_MOVE.matches(token)) { "Saved game $id has an invalid move: $token." }
+                            fun index(offset: Int) = (8 - token[offset + 1].digitToInt()) * 8 + (token[offset] - 'a')
+                            Move(index(0), index(2), token.getOrElse(4) { '.' })
                         }
-                        add(Game(rows.getLong("id"), rows.getString("opponent"), rows.getString("executable"),
+                        val level = rows.getString("difficulty")
+                        val difficulty = Difficulty.entries.firstOrNull { it.name == level }
+                            ?: error("Saved game $id has an unknown difficulty: $level.")
+                        add(Game(id, rows.getString("opponent"), rows.getString("executable"),
                             rows.getBoolean("human_white"), moves, rows.getString("result"),
-                            Difficulty.valueOf(rows.getString("difficulty")), rows.getString("human_source"), rows.getBoolean("imported"),
-                            rows.getString("dataset_username")))
+                            difficulty, rows.getString("human_source"), rows.getBoolean("imported"),
+                            rows.getString("dataset_username"), rows.getString("source_url")))
                     }
                 }
             }
         }
     }
 }
+
+private val STORED_MOVE = Regex("[a-h][1-8][a-h][1-8][qrbn]?")
 
 internal fun Game.trainingEligible() = if (imported) moves.isNotEmpty() else
     reference && result != null && moves.indices.any { (it % 2 == 0) != humanWhite }

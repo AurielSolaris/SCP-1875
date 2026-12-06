@@ -26,7 +26,7 @@ Enter a **Username for imports** to keep games involving that player. Usernames 
 
 ## Export
 
-In **Game library**, choose **Export PGN** next to a game to save it in standard Portable Game Notation, or **Export dataset (CSV)** to save the games in the current library filter, including unfinished games. The CSV includes the opponent, human side, result, termination reason, training eligibility, difficulty, and the ordered moves in UCI notation.
+In **Game library**, choose **Export PGN** next to a game to save it in standard Portable Game Notation, or **Export dataset (CSV)** to save the games in the current library filter, including unfinished games. The CSV includes the opponent, human side, result, termination reason, training eligibility, difficulty, and the ordered moves in UCI notation. Imported games retain their dataset and source link when the input supplies one.
 
 ## Review move attempts
 
@@ -40,7 +40,7 @@ Click the **Custom engine** card on Home to open training settings. Choose an im
 
 Complete 10 reference or UCI games to unlock **Custom**. A resignation counts once the opponent has made at least one move. The app declares draws automatically at threefold repetition or after 50 moves by each side without a pawn move or capture.
 
-The custom engine starts with embedded piece values and positional heuristics and searches with alpha-beta pruning. Training can use imported moves, your own moves in completed games, and reference opponents’ moves. It learns which moves were played in specific positions and which types of moves were favored across positions. These preferences influence the engine’s search scores. The app rebuilds the model from the selected games in SQLite. Games against the custom engine are saved for replay.
+The custom engine starts with embedded piece values and positional heuristics and searches with alpha-beta pruning. Training can use imported moves, your own moves in completed games, and reference opponents’ moves. It learns which moves were played in specific positions and which types of moves were favored across positions. These preferences influence the engine’s search scores. The app rebuilds the model from the selected games in SQLite. Unscoped reimports omit moves attributed to the app’s Custom engine. Select that player explicitly to include them. Games against the custom engine are saved for replay.
 
 The app and both built-in opponents run on the JVM.
 
@@ -51,6 +51,15 @@ java -jar chess-ception-engine.jar
 ```
 
 In Chess Ception, select **UCI** and enter the JAR path. For other UCI clients, launch `java` with `-jar` and the path to the JAR. The export contains the engine and learned move preferences, and does not need Chess Ception or its game database.
+
+## Engineering and tests
+
+```sh
+./gradlew test
+./gradlew build
+```
+
+The exported engine supports standard FEN and start-position move lists, move and clock budgets, depth and node limits, root move restrictions, and stop and readiness commands. Search is capped at four plies. See [IMPROVEMENTS.md](IMPROVEMENTS.md) for the audit, benchmark, database migration, test coverage, and compatibility limits.
 
 ## License
 

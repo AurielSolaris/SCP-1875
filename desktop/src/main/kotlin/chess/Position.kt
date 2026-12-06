@@ -32,18 +32,44 @@ internal data class Position(
     }
 
     private fun attacked(to: Int, byWhite: Boolean): Boolean {
-        fun has(from: Int, kinds: String) = own(board[from], byWhite) && board[from].lowercaseChar() in kinds
+        val knight = if (byWhite) 'N' else 'n'
+        val king = if (byWhite) 'K' else 'k'
+        val bishop = if (byWhite) 'B' else 'b'
+        val rook = if (byWhite) 'R' else 'r'
+        val queen = if (byWhite) 'Q' else 'q'
+        val pawn = if (byWhite) 'P' else 'p'
+        val file = to % 8
         val pawnRow = to / 8 + if (byWhite) 1 else -1
-        return targets(to, KNIGHT, false).any { has(it, "n") } ||
-            targets(to, ALL, false).any { has(it, "k") } ||
-            targets(to, DIAGONAL, true).any { has(it, "bq") } ||
-            targets(to, STRAIGHT, true).any { has(it, "rq") } ||
-            (pawnRow in 0..7 && listOf(to % 8 - 1, to % 8 + 1).any { it in 0..7 && has(pawnRow * 8 + it, "p") })
+        if (pawnRow in 0..7 && (file > 0 && board[pawnRow * 8 + file - 1] == pawn ||
+                file < 7 && board[pawnRow * 8 + file + 1] == pawn)) return true
+        for (from in KNIGHT_ATTACKS[to]) if (board[from] == knight) return true
+        for (rayIndex in ATTACK_RAYS[to].indices) {
+            val ray = ATTACK_RAYS[to][rayIndex]
+            val slider = if (rayIndex < STRAIGHT.size) rook else bishop
+            for (offset in ray.indices) {
+                val piece = board[ray[offset]]
+                if (piece == '.') continue
+                if (piece == slider || piece == queen || (offset == 0 && piece == king)) return true
+                break
+            }
+        }
+        return false
     }
 
     fun inCheck(side: Boolean = white) = attacked(board.indexOf(if (side) 'K' else 'k'), !side)
 
     fun legalMoves(): List<Move> = pseudoLegalMoves().filterNot { play(it).inCheck(white) }
+
+    fun hasLegalMove(): Boolean = pseudoLegalMoves().any { !play(it).inCheck(white) }
+
+    private fun isEnPassant(from: Int, to: Int): Boolean =
+        to == ep && board[to] == '.' &&
+            board[from / 8 * 8 + to % 8] == if (white) 'p' else 'P'
+
+    fun capturedPiece(move: Move): Char =
+        if (board[move.from].lowercaseChar() == 'p' && isEnPassant(move.from, move.to)) {
+            board[move.from / 8 * 8 + move.to % 8]
+        } else board[move.to]
 
     internal fun pseudoLegalMoves(): List<Move> = buildList {
         for (from in board.indices) {
@@ -68,7 +94,7 @@ internal data class Position(
                     for (adjacent in listOf(file - 1, file + 1)) {
                         if (adjacent !in 0..7) continue
                         val to = row * 8 + adjacent
-                        if (own(board[to], !white) || to == ep) addPawn(to)
+                        if (board[to].lowercaseChar() != 'k' && (own(board[to], !white) || isEnPassant(from, to))) addPawn(to)
                     }
                 }
                 else -> {
@@ -80,7 +106,7 @@ internal data class Position(
                         else -> ALL
                     }
                     for (to in targets(from, directions, kind in "rbq")) {
-                        if (!own(board[to])) add(Move(from, to))
+                        if (!own(board[to]) && board[to].lowercaseChar() != 'k') add(Move(from, to))
                     }
                     val home = if (white) 60 else 4
                     val rook = if (white) 'R' else 'r'
@@ -106,7 +132,7 @@ internal data class Position(
         val next = board.toCharArray()
         next[from] = '.'
         next[to] = if (promotion == '.') piece else if (white) promotion.uppercaseChar() else promotion
-        if (kind == 'p' && to == ep) next[from / 8 * 8 + to % 8] = '.'
+        if (kind == 'p' && isEnPassant(from, to)) next[from / 8 * 8 + to % 8] = '.'
         if (kind == 'k' && kotlin.math.abs(to - from) == 2) {
             val rookFrom = if (to > from) from + 3 else from - 4
             next[(from + to) / 2] = next[rookFrom]
@@ -127,28 +153,64 @@ internal data class Position(
         )
     }
 
+    // Algebraic game identity. Keep this encoding compatible with version 1 move models.
     fun key(): String {
-        val effectiveEp = if (ep >= 0 && legalMoves().any {
-            it.to == ep && board[it.from].lowercaseChar() == 'p'
-        }) ep else -1
+        val effectiveEp = if (hasLegalEnPassant()) ep else -1
         return "$board|$white|$castles|$effectiveEp"
     }
 
-    private fun insufficientMaterial(): Boolean {
-        val others = board.indices.filter { board[it].lowercaseChar() !in ".k" }
-        return others.isEmpty() ||
-            (others.size == 1 && board[others.single()].lowercaseChar() in "bn") ||
-            (others.all { board[it].lowercaseChar() == 'b' } &&
-                others.map { (it / 8 + it % 8) % 2 }.distinct().size == 1)
+    private fun hasLegalEnPassant(): Boolean {
+        if (ep !in board.indices || ep / 8 != (if (white) 2 else 5)) return false
+        val file = ep % 8
+        val fromRow = ep / 8 + if (white) 1 else -1
+        val pawn = if (white) 'P' else 'p'
+        for (fromFile in maxOf(0, file - 1)..minOf(7, file + 1)) {
+            if (fromFile == file) continue
+            val from = fromRow * 8 + fromFile
+            if (board[from] == pawn && isEnPassant(from, ep) && !play(Move(from, ep)).inCheck(white)) return true
+        }
+        return false
+    }
+
+    fun insufficientMaterial(): Boolean {
+        var minorCount = 0
+        var knight = false
+        var bishopSquareColor = -1
+        for (index in board.indices) {
+            when (board[index].lowercaseChar()) {
+                '.', 'k' -> continue
+                'n' -> {
+                    if (minorCount > 0) return false
+                    knight = true
+                }
+                'b' -> {
+                    val color = (index / 8 + index % 8) % 2
+                    if (knight || (bishopSquareColor >= 0 && bishopSquareColor != color)) return false
+                    bishopSquareColor = color
+                }
+                else -> return false
+            }
+            minorCount++
+        }
+        return true
+    }
+
+    private fun threefold(history: List<Position>): Boolean {
+        val current = key()
+        var occurrences = 0
+        for (previous in history.asReversed()) {
+            if (previous.white == white && previous.key() == current && ++occurrences == 3) return true
+        }
+        return false
     }
 
     fun result(history: List<Position>): String? = when {
-        legalMoves().isEmpty() -> if (inCheck()) {
+        !hasLegalMove() -> if (inCheck()) {
             if (white) "0-1 · Checkmate" else "1-0 · Checkmate"
         } else "½-½ · Stalemate"
         insufficientMaterial() -> "½-½ · Insufficient material"
         halfmoves >= 100 -> "½-½ · Fifty-move rule"
-        history.count { it.key() == key() } >= 3 -> "½-½ · Threefold repetition"
+        threefold(history) -> "½-½ · Threefold repetition"
         else -> null
     }
 }
@@ -157,3 +219,22 @@ private val STRAIGHT = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
 private val DIAGONAL = listOf(1 to 1, 1 to -1, -1 to 1, -1 to -1)
 private val ALL = STRAIGHT + DIAGONAL
 private val KNIGHT = listOf(1 to 2, 2 to 1, -1 to 2, -2 to 1, 1 to -2, 2 to -1, -1 to -2, -2 to -1)
+
+
+private val KNIGHT_ATTACKS = Array(64) { square ->
+    KNIGHT.mapNotNull { (dx, dy) ->
+        val file = square % 8 + dx
+        val rank = square / 8 + dy
+        if (file in 0..7 && rank in 0..7) rank * 8 + file else null
+    }.toIntArray()
+}
+
+private val ATTACK_RAYS = Array(64) { square ->
+    ALL.map { (dx, dy) ->
+        (1..7).mapNotNull { distance ->
+            val file = square % 8 + dx * distance
+            val rank = square / 8 + dy * distance
+            if (file in 0..7 && rank in 0..7) rank * 8 + file else null
+        }.toIntArray()
+    }.toTypedArray()
+}

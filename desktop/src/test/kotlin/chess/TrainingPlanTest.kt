@@ -56,6 +56,15 @@ class TrainingPlanTest {
     }
 
     @Test
+    fun unscopedReimportsDoNotTeachTheCustomEnginesOwnMoves() {
+        val game = Game(humanSource = "Player", opponent = CUSTOM, moves = listOf(first, second), imported = true)
+        assertEquals(1, Training(listOf(game)).importedSamples)
+        assertEquals(1, Training(listOf(game.copy(datasetUsername = normalizedUsername(CUSTOM))),
+            normalizedUsername(CUSTOM)).importedSamples)
+        assertEquals(0, Training(listOf(game.copy(imported = false, result = "0-1 · Checkmate"))).samples)
+    }
+
+    @Test
     fun restoresLastCompletedImportedTrainingAcrossDatabaseReopens() {
         val path = folder.root.toPath().resolve("training.sqlite")
         val store = Store(path)

@@ -36,6 +36,7 @@ internal fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game
             result = if (result == "*") null else "$score · Imported result",
             imported = true,
             datasetUsername = normalizedUsername(tags["DatasetUsername"].orEmpty()),
+            sourceUrl = sourceLink(tags["Link"]),
         )
         position = Position()
         tags.clear()
@@ -96,6 +97,10 @@ internal fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game
 }
 
 
+private fun sourceLink(value: String?): String = value.orEmpty().trim().takeIf {
+    (it.startsWith("https://") || it.startsWith("http://")) && it.none { char -> char.isWhitespace() || char.isISOControl() }
+}.orEmpty()
+
 internal fun normalizedUsername(value: String) = value.trim().lowercase()
 
 internal data class ParsedImport(val games: List<Game>, val skipped: Int)
@@ -127,16 +132,23 @@ internal fun readGameCsv(reader: Reader, username: String): ParsedImport {
         line++
         if (row.all(String::isBlank)) continue
         require(row.size == columns.size) { "CSV record $line has the wrong number of fields." }
-        val values = columns.zip(row).toMap()
+        val supplied = columns.zip(row).toMap()
+        val values = if (supplied["csv_format"] == GAME_CSV_FORMAT) {
+            supplied.mapValues { (_, value) ->
+                val quoted = value.startsWith('\'') &&
+                    value.drop(1).trimStart().firstOrNull()?.let { it in CSV_ESCAPED_PREFIXES } == true
+                if (quoted) value.drop(1) else value
+            }
+        } else supplied
         val rules = values["rules"].orEmpty().trim().lowercase()
         val pgn = values["pgn"].orEmpty()
         val standard = rules in setOf("", "chess", "standard", "normal")
-        if (!standard || (hasPgn && pgn.isBlank()) || (!hasPgn && values["uci_moves"].isNullOrBlank())) {
+        if (!standard || (pgn.isBlank() && values["uci_moves"].isNullOrBlank())) {
             skipped++
             continue
         }
         try {
-            val parsed = if (hasPgn) {
+            val parsed = if (pgn.isNotBlank()) {
                 // The rules column can still label a custom starting position as chess.
                 if (pgn.lineSequence().any { tag ->
                         val line = tag.trimStart()
@@ -152,7 +164,11 @@ internal fun readGameCsv(reader: Reader, username: String): ParsedImport {
             } else {
                 listOf(readUciGame(values))
             }
-            val scoped = scopeImport(parsed, username)
+            val sourceUrl = sourceLink(values["source_url"] ?: values["game_url"])
+            val scoped = scopeImport(parsed.map { game ->
+                if (sourceUrl.isEmpty() || parsed.size != 1 || game.sourceUrl.isNotEmpty()) game
+                else game.copy(sourceUrl = sourceUrl)
+            }, username)
             games += scoped.games
             skipped += scoped.skipped
         } catch (failure: IllegalArgumentException) {
@@ -174,16 +190,19 @@ private fun readUciGame(values: Map<String, String>): Game {
     require(rawResult in pgnResults) { "Unsupported result $rawResult." }
     val score = if (rawResult == "1/2-1/2") "½-½" else rawResult
     val termination = values["termination"].orEmpty().ifBlank { "Imported result" }
+    val side = values["human_side"].orEmpty().trim().lowercase()
+    require(side in setOf("", "white", "black")) { "Unsupported human side $side." }
     return Game(
         humanSource = values["human_source"].orEmpty().ifBlank { "Unknown player" },
         opponent = values["opponent"].orEmpty().ifBlank { "Unknown opponent" },
-        humanWhite = values["human_side"]?.lowercase() != "black",
+        humanWhite = side != "black",
         result = if (score == "*") null else "$score · $termination",
         moves = moves,
         difficulty = Difficulty.entries.firstOrNull { it.label.equals(values["difficulty"], true) }
             ?: Difficulty.STANDARD,
         imported = true,
         datasetUsername = if (values["imported"] == "true") normalizedUsername(values["dataset_username"].orEmpty()) else "",
+        sourceUrl = sourceLink(values["source_url"] ?: values["game_url"]),
     )
 }
 

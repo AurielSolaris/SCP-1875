@@ -19,7 +19,7 @@ internal fun writeEngineJar(destination: Path, model: MoveModel, engineName: Str
         mainAttributes[Attributes.Name.MAIN_CLASS] = "chess.UciMainKt"
     }
     val engineClasses = setOf("ChessEngine", "MovePreference", "MoveModel", "MoveStats", "Position",
-        "PositionKt", "Move", "RuleSet", "StandardRules", "Violation", "UciMainKt")
+        "PositionKt", "Move", "RuleSet", "StandardRules", "Violation", "FenPosition", "FenKt", "UciSearch", "UciMainKt")
     JarOutputStream(Files.newOutputStream(destination).buffered(), manifest).use { output ->
         copyRuntimeClasses(ChessEngine::class.java, output) { name ->
             name.startsWith("chess/") && name.endsWith(".class") &&

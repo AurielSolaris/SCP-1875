@@ -4,11 +4,9 @@ internal enum class MoveHint { MOVE, CAPTURE, CASTLE }
 
 internal fun moveHints(position: Position, legalMoves: List<Move>, selected: Int?): Map<Int, MoveHint> =
     legalMoves.asSequence().filter { it.from == selected }.associate { move ->
-        val capture = position.board[move.to] != '.' ||
-            (position.board[move.from].lowercaseChar() == 'p' && move.to == position.ep)
         move.to to when {
             castleRookSquare(position, move) != null -> MoveHint.CASTLE
-            capture -> MoveHint.CAPTURE
+            position.capturedPiece(move) != '.' -> MoveHint.CAPTURE
             else -> MoveHint.MOVE
         }
     }

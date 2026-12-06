@@ -13,7 +13,7 @@ private fun Game.score(): String = when (val score = result?.substringBefore(" Â
 
 internal fun Game.writePgn(output: Writer) {
     fun tag(name: String, value: String) {
-        val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escaped = value.replace('\r', ' ').replace('\n', ' ').replace("\\", "\\\\").replace("\"", "\\\"")
         output.write("[$name \"$escaped\"]\n")
     }
     tag("Event", "Chess Ception")
@@ -25,6 +25,7 @@ internal fun Game.writePgn(output: Writer) {
     tag("Result", score())
     tag("Difficulty", difficulty.label)
     if (imported && datasetUsername.isNotEmpty()) tag("DatasetUsername", datasetUsername)
+    if (sourceUrl.isNotEmpty()) tag("Link", sourceUrl)
     output.write("\n")
 
     var line = ""
@@ -75,8 +76,11 @@ internal fun san(position: Position, move: Move, next: Position?,
     if (next != null && next.inCheck()) append(if (next.legalMoves().isEmpty()) '#' else '+')
 }
 
+internal const val GAME_CSV_FORMAT = "chess-ception-1"
+internal const val CSV_ESCAPED_PREFIXES = "=+-@'"
+
 internal fun writeDataset(games: List<Game>, output: Writer) {
-    output.write("game_id,opponent,human_side,result,termination,training_eligible,uci_moves,difficulty,human_source,imported,dataset_username\r\n")
+    output.write("game_id,opponent,human_side,result,termination,training_eligible,uci_moves,difficulty,human_source,imported,dataset_username,source_url,csv_format\r\n")
     for (game in games.sortedBy(Game::id)) {
         val fields = listOf(
             game.id.toString(),
@@ -90,6 +94,8 @@ internal fun writeDataset(games: List<Game>, output: Writer) {
             game.humanSource,
             game.imported.toString(),
             game.datasetUsername,
+            game.sourceUrl,
+            GAME_CSV_FORMAT,
         )
         output.csvRow(fields)
     }
@@ -98,7 +104,7 @@ internal fun writeDataset(games: List<Game>, output: Writer) {
 private fun Writer.csvRow(fields: List<String>) {
     write(fields.joinToString(",") { field ->
         val first = field.trimStart().firstOrNull()
-        val cell = if (first != null && first in "=+-@") "'$field" else field
+        val cell = if (first != null && first in CSV_ESCAPED_PREFIXES) "'$field" else field
         "\"${cell.replace("\"", "\"\"")}\""
     } + "\r\n")
 }
