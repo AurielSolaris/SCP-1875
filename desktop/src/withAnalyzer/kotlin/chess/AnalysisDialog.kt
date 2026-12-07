@@ -11,12 +11,22 @@ import kotlinx.coroutines.withContext
 import scp1875.analysis.AnalysisProfile
 import scp1875.analysis.PositionAnalysisRequest
 import scp1875.analysis.PositionAnalysisResult
+import scp1875.analysis.PositionHistory
 import scp1875.analysis.StockfishInstallations
 import scp1875.analysis.UciAnalysisBackend
 import scp1875.analysis.display
 
 @Composable
-internal fun AnalysisDialog(request: PositionAnalysisRequest, close: () -> Unit) {
+internal fun BoardAnalysis(fen: String, moves: List<Move>) {
+    var snapshot by remember { mutableStateOf<PositionAnalysisRequest?>(null) }
+    TextButton({
+        snapshot = PositionAnalysisRequest(fen, history = PositionHistory(Position().fen(0), moves.map(Move::toString)))
+    }) { Text("Analyse") }
+    snapshot?.let { AnalysisDialog(it) { snapshot = null } }
+}
+
+@Composable
+private fun AnalysisDialog(request: PositionAnalysisRequest, close: () -> Unit) {
     var result by remember(request) { mutableStateOf<PositionAnalysisResult?>(null) }
     var error by remember(request) { mutableStateOf<String?>(null) }
     LaunchedEffect(request) {

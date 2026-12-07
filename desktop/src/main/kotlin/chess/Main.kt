@@ -54,8 +54,6 @@ import javax.swing.Timer
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import javax.swing.filechooser.FileNameExtensionFilter
-import scp1875.analysis.PositionAnalysisRequest
-import scp1875.analysis.PositionHistory
 
 internal val Ink = Color(0xFFE9F0EA)
 internal val Muted = Color(0xFFABBDB0)
@@ -195,7 +193,6 @@ internal fun ChessContent(directory: Path, owner: Component, display: DisplaySet
 private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit,
                       display: DisplaySettings, onDisplayChange: (DisplaySettings) -> Unit) {
     var displayPage by remember { mutableStateOf(false) }
-    var analysisRequest by remember { mutableStateOf<PositionAnalysisRequest?>(null) }
     val store = data.store
     val exportScope = rememberCoroutineScope()
     val dialogue = remember(data.dialogueStorage) { DialogueController(data.dialogueStorage, exportScope) }
@@ -661,7 +658,6 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit,
         return
     }
 
-    analysisRequest?.let { AnalysisDialog(it) { analysisRequest = null } }
 
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -671,10 +667,7 @@ private fun Workspace(data: WorkspaceData, owner: Component, onQuit: () -> Unit,
                 Text("Chess Ception", fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton({
-                    analysisRequest = PositionAnalysisRequest(position.fen(ply),
-                        history = PositionHistory(Position().fen(0), shown?.moves?.take(ply).orEmpty().map(Move::toString)))
-                }) { Text("Analyse") }
+                BoardAnalysis(position.fen(ply), shown?.moves?.take(ply).orEmpty())
                 TextButton({ displayPage = true }) { Text("Display") }
                 TextButton(::openDialogue) { Text("SCP dialogue") }
                 Text("TRAINING  ·  ${completedReferenceGames} / $MIN_GAMES", color = Mint, fontSize = 13.sp,

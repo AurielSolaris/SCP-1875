@@ -3,12 +3,20 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
-#include <fcntl.h>
 #include <limits>
+#include <system_error>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <filesystem>
+#else
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <system_error>
 #include <unistd.h>
+#endif
 
 namespace scp {
 
@@ -19,6 +27,28 @@ void require(bool condition, std::string_view explanation) {
 struct Gguf::Mapping {
     explicit Mapping(const std::string& path) {
         require(!path.empty() && path.find('\0') == std::string::npos, "Invalid model path");
+#ifdef _WIN32
+        const auto native_path = std::filesystem::u8path(path);
+        HANDLE file = CreateFileW(native_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            throw std::system_error(GetLastError(), std::system_category(), "Open model");
+        LARGE_INTEGER length{};
+        if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &length) || length.QuadPart < 24 ||
+            static_cast<std::uint64_t>(length.QuadPart) > std::numeric_limits<std::size_t>::max()) {
+            CloseHandle(file);
+            throw std::invalid_argument("Invalid GGUF file size or type");
+        }
+        size = static_cast<std::size_t>(length.QuadPart);
+        HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+        const auto mapping_error = GetLastError();
+        CloseHandle(file);
+        if (!mapping) throw std::system_error(mapping_error, std::system_category(), "Create model mapping");
+        data = static_cast<const std::byte*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
+        const auto view_error = GetLastError();
+        CloseHandle(mapping);
+        if (!data) throw std::system_error(view_error, std::system_category(), "Map model");
+#else
         const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
         if (fd == -1) throw std::system_error(errno, std::generic_category(), "Open model");
         struct stat status{};
@@ -38,8 +68,15 @@ struct Gguf::Mapping {
         close(fd);
         if (mapped == MAP_FAILED) throw std::system_error(error, std::generic_category(), "Map model");
         data = static_cast<const std::byte*>(mapped);
+#endif
     }
-    ~Mapping() { munmap(const_cast<std::byte*>(data), size); }
+    ~Mapping() {
+#ifdef _WIN32
+        UnmapViewOfFile(data);
+#else
+        munmap(const_cast<std::byte*>(data), size);
+#endif
+    }
 
     const std::byte* data{};
     std::size_t size{};

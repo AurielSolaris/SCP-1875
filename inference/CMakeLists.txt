@@ -11,8 +11,14 @@ if(SCP_ENABLE_CUDA)
 endif()
 
 find_package(Threads REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET libpcre2-8)
+if(WIN32)
+    find_package(pcre2 CONFIG REQUIRED)
+    set(SCP_PCRE2_TARGET PCRE2::8BIT)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PCRE2 REQUIRED IMPORTED_TARGET libpcre2-8)
+    set(SCP_PCRE2_TARGET PkgConfig::PCRE2)
+endif()
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(JNI REQUIRED COMPONENTS JVM)
 
@@ -20,7 +26,7 @@ add_library(scp_inference STATIC src/Gguf.cpp src/Cpu.cpp src/Tokenizer.cpp src/
 set_target_properties(scp_inference PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(scp_inference PUBLIC cxx_std_20)
 target_include_directories(scp_inference PUBLIC include PRIVATE src)
-target_link_libraries(scp_inference PRIVATE Threads::Threads PkgConfig::PCRE2 nlohmann_json::nlohmann_json)
+target_link_libraries(scp_inference PRIVATE Threads::Threads ${SCP_PCRE2_TARGET} nlohmann_json::nlohmann_json)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(scp_inference PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wpedantic>"
         "$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:Release>>:-O2>")
@@ -32,8 +38,13 @@ if(SCP_ENABLE_CUDA)
     set_target_properties(scp_inference PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON CUDA_RUNTIME_LIBRARY Static)
     target_link_libraries(scp_inference PRIVATE CUDA::cudart_static)
     target_compile_definitions(scp_inference PRIVATE SCP_ENABLE_CUDA=1)
-    target_compile_options(scp_inference PRIVATE
-        "$<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Release>>:-Xcompiler=-O2;-Xptxas=-O2>")
+    if(MSVC)
+        target_compile_options(scp_inference PRIVATE
+            "$<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Release>>:-Xcompiler=/O2;-Xptxas=-O2>")
+    else()
+        target_compile_options(scp_inference PRIVATE
+            "$<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Release>>:-Xcompiler=-O2;-Xptxas=-O2>")
+    endif()
 endif()
 
 add_library(chessception_inference SHARED jni/NativeInference.cpp)

@@ -1,0 +1,80 @@
+name: Windows release archives
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Numeric release version
+        required: true
+        default: '0.1.0'
+      backend:
+        description: Inference backends to build
+        type: choice
+        options: [both, cpu, cuda]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["cpu","cuda"]' || format('["{0}"]', inputs.backend)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CUDA toolkit
+        if: matrix.backend == 'cuda'
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: '12.8.1'
+          method: network
+          sub-packages: '["nvcc", "cudart", "visual_studio_integration"]'
+      - name: Build and test native inference
+        shell: pwsh
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          vcpkg install pcre2:x64-windows-static nlohmann-json:x64-windows-static
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $cuda = if ($env:BACKEND -eq 'cuda') { 'ON' } else { 'OFF' }
+          cmake -S inference -B inference/build/windows -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DSCP_ENABLE_CUDA=$cuda"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build inference/build/windows --config Release --parallel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir inference/build/windows -C Release --output-on-failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package both desktop editions
+        shell: pwsh
+        env:
+          BACKEND: ${{ matrix.backend }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $root = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/share"
+          Copy-Item "$root/pcre2/copyright" PCRE2-LICENSE.txt
+          Copy-Item "$root/nlohmann-json/copyright" NLOHMANN-JSON-LICENSE.txt
+          $licenses = @('--notice', 'PCRE2-LICENSE.txt', '--notice', 'NLOHMANN-JSON-LICENSE.txt')
+          if ($env:BACKEND -eq 'cuda') {
+            if (Test-Path "$env:CUDA_PATH/EULA.txt") {
+              Copy-Item "$env:CUDA_PATH/EULA.txt" CUDA-EULA.txt
+            } else {
+              Invoke-WebRequest https://docs.nvidia.com/cuda/archive/12.8.1/eula/index.html -OutFile CUDA-EULA.html
+            }
+            $licenses += @('--notice', (Get-ChildItem CUDA-EULA.* | Select-Object -First 1).FullName)
+          }
+          python tools/package_release.py $env:VERSION $env:BACKEND inference/build/windows/Release/chessception_inference.dll --output release --test-model inference/build/windows/test-granite.gguf @licenses
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.backend }}
+          path: release/*.zip
+          if-no-files-found: error

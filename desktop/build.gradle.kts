@@ -8,6 +8,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
 }
+val withAnalyzer = providers.gradleProperty("withAnalyzer").map(String::toBooleanStrict).orElse(true).get()
+val releaseVersion = providers.gradleProperty("releaseVersion").orElse("0.1.0")
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(if (withAnalyzer) "src/withAnalyzer/kotlin" else "src/withoutAnalyzer/kotlin")
+}
 val engineTemplate = configurations.create("engineTemplate") {
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -21,8 +26,10 @@ dependencies {
     implementation(project(":persistence"))
     implementation(project(":game-io"))
     implementation(project(":uci-client"))
-    implementation(project(":analysis-core"))
-    implementation(project(":analysis-uci"))
+    if (withAnalyzer) {
+        implementation(project(":analysis-core"))
+        implementation(project(":analysis-uci"))
+    }
     add(engineTemplate.name, project(mapOf("path" to ":gameplay-engine", "configuration" to "standaloneEngine")))
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
@@ -54,19 +61,26 @@ compose.desktop {
         mainClass = "chess.MainKt"
         nativeDistributions {
             packageName = "ChessCeption"
+            packageVersion = releaseVersion.get()
             modules("java.prefs", "java.sql", "java.net.http", "jdk.unsupported")
             linux { iconFile.set(appIcon) }
+            windows {
+                val ico = rootProject.file("DOCS/logo/chess-ception.ico")
+                if (ico.isFile) iconFile.set(ico)
+            }
         }
     }
 }
 
-if (System.getProperty("os.name") == "Linux") {
+val isWindows = System.getProperty("os.name").startsWith("Windows")
+if (isWindows || System.getProperty("os.name") == "Linux") {
     tasks.withType<AbstractJLinkTask>().configureEach {
         doLast {
             // Compose strips JVM launchers from the image. UCI JARs need the matching java executable.
-            val java = destinationDir.file("bin/java").get().asFile.toPath()
+            val launcher = if (isWindows) "java.exe" else "java"
+            val java = destinationDir.file("bin/$launcher").get().asFile.toPath()
             Files.createDirectories(java.parent)
-            Files.copy(Path.of(javaHome.get(), "bin", "java"), java,
+            Files.copy(Path.of(javaHome.get(), "bin", launcher), java,
                 StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING)
         }
     }

@@ -139,7 +139,12 @@ struct Runtime::Impl {
             rope_frequency[i] = std::pow(static_cast<double>(config.theta), -2.0 * i / config.rotated);
         cached.reserve(config.context);
         const auto* selection = std::getenv("CHESS_INFERENCE_BACKEND");
-        const std::string_view request = selection && *selection ? selection : "cpu";
+#ifdef SCP_ENABLE_CUDA
+        constexpr std::string_view default_backend = "auto";
+#else
+        constexpr std::string_view default_backend = "cpu";
+#endif
+        const std::string_view request = selection && *selection ? selection : default_backend;
         require(request == "cpu" || request == "cuda" || request == "auto",
                 "CHESS_INFERENCE_BACKEND must be cpu, cuda, or auto");
         if (scalar || request == "cpu") return;

@@ -1,5 +1,6 @@
 package chess
 
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
 
@@ -9,7 +10,11 @@ internal object NativeInference {
     @Synchronized
     private fun ensureLoaded() {
         if (loaded) return
-        val library = System.getProperty("chess.inference.library") ?: System.getenv("CHESS_INFERENCE_LIBRARY")
+        val bundled = System.getProperty("compose.application.resources.dir")
+            ?.let { Path.of(it, System.mapLibraryName("chessception_inference")) }
+            ?.takeIf(Files::isRegularFile)?.toString()
+        val library = System.getProperty("chess.inference.library")
+            ?: System.getenv("CHESS_INFERENCE_LIBRARY")?.takeIf(String::isNotBlank) ?: bundled
         try {
             if (library.isNullOrBlank()) System.loadLibrary("chessception_inference")
             else System.load(Path.of(library).toAbsolutePath().normalize().toString())

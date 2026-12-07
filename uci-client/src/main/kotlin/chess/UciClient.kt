@@ -14,7 +14,8 @@ fun referenceMove(executable: String, moves: List<Move>, position: Position,
                            difficulty: Difficulty = Difficulty.STANDARD, timeoutMillis: Long = 20_000): Move {
     require(timeoutMillis > 0) { "UCI timeout must be positive." }
     val command = if (executable.endsWith(".jar", ignoreCase = true)) {
-        listOf(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", executable)
+        val java = if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java"
+        listOf(Path.of(System.getProperty("java.home"), "bin", java).toString(), "-jar", executable)
     } else listOf(executable)
     val process = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
     val lines = ArrayBlockingQueue<String>(256)
