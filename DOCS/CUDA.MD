@@ -30,7 +30,7 @@ export CHESS_INFERENCE_LIBRARY="$PWD/inference/build/cuda/libchessception_infere
 ./gradlew :desktop:run
 ```
 
-- `cpu` is the default and works on the ordinary build.
+- `cpu` is the default for a CPU-only build. CUDA builds default to `auto`.
 - `cuda` requires the CUDA build, a CUDA-visible GPU, and enough free VRAM for the packed projection weights. A failure is shown as a dialogue model-load error.
 - `auto` tries CUDA during model loading and falls back to CPU if it cannot initialize the GPU, upload the weights, or run its first projection. Startup reports the selected backend. A failure after CUDA has started is reported to the user.
 - `CUDA_VISIBLE_DEVICES` can select a particular compute GPU. The window, rendering backend, and chess search are unaffected by this selection.

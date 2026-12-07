@@ -1,6 +1,19 @@
-# Build and run Chess Ception on Linux
+# Build and run Chess Ception
 
 Run these commands from the repository root. Use a full JDK 21 with `java`, `jlink`, and `jpackage` available. Check `java -version` and `jpackage --version` before building.
+
+## Download a release
+
+Choose a portable x64 archive for your operating system and extract the full `ChessCeption/` folder. Launch `bin/ChessCeption` on Linux or `ChessCeption.exe` on Windows. A Java runtime is included. The v0.1.0 Linux archives were built and tested on Arch Linux. The native inference library requires glibc 2.43 or newer, a C++ runtime providing `GLIBCXX_3.4.31`, and PCRE2 (`libpcre2-8.so.0`). The desktop launcher also needs the host graphics libraries. [GitHub releases](https://github.com/AurielSolaris/SCP-1875/releases)
+
+| Edition | Commentary runtime | Position analysis |
+| --- | --- | --- |
+| `cpu-analyzer` | CPU | Analyse button in Chess Ception |
+| `cpu-no-analyzer` | CPU | Use the independent SCP-1875-A app or CLI |
+| `cpu-cuda-analyzer` | CPU and NVIDIA CUDA | Analyse button in Chess Ception |
+| `cpu-cuda-no-analyzer` | CPU and NVIDIA CUDA | Use the independent SCP-1875-A app or CLI |
+
+In the CUDA archives, the packaged runtime tries CUDA and falls back to CPU if GPU initialization fails. Set `CHESS_INFERENCE_BACKEND=cpu` to force CPU inference. Use a separately installed NVIDIA driver for GPU inference. In any edition, choose a compatible Granite or Qwen GGUF for commentary. The built-in Analyse button uses a separately installed UCI engine such as Stockfish. The independent analysis app is built separately. [Supported models](GRANITE.MD) · [CUDA setup](CUDA.MD) · [Independent analysis app](ANALYSIS.MD)
 
 ## Run directly from Gradle
 
@@ -49,4 +62,17 @@ EOF_ENTRY
 
 Both launch methods use `~/.chess-ception/` for saved games, training settings, and dialogue storage. Chess works immediately with the built-in engine. Stockfish is a separate executable.
 
-For optional Granite commentary, build the [CPU runtime](GRANITE.MD) or [CUDA backend](CUDA.MD) and download a supported GGUF. When launching the native executable, set `CHESS_INFERENCE_LIBRARY` to the absolute path of the native library. Select the model in **SCP dialogue**. The development run automatically finds the CPU library under `inference/build/`.
+For optional Granite commentary, build the [CPU runtime](GRANITE.MD) or [CUDA backend](CUDA.MD) and download a supported GGUF. For an app image you built with Gradle, set `CHESS_INFERENCE_LIBRARY` to the absolute path of the native library. Downloadable release archives discover their bundled library automatically. Select the model in **SCP dialogue**. The development run automatically finds the CPU library under `inference/build/`.
+
+## Build both editions for a release
+
+Use the release packager on the target x64 operating system after building and testing the CPU or CUDA native runtime. Pass the library, the synthetic GGUF created by the native reference test, and the applicable native dependency licenses. The packager invokes Gradle once with the analyzer and once with its sources and dependencies excluded. It tests JNI loading through each bundled Java runtime before archiving the app images.
+
+```sh
+python tools/package_release.py 0.1.0 cpu inference/build/libchessception_inference.so \
+  --test-model inference/build/test-granite.gguf --output release \
+  --notice /usr/share/doc/pcre2/COPYING \
+  --notice /usr/share/licenses/nlohmann-json/LICENSE.MIT
+```
+
+For Linux CUDA archives, select `cuda` and the CUDA build's library and test model, include its toolkit EULA with `--notice`, and pass `--require-cuda` on a host with a usable GPU. For Windows, run the [Windows release workflow](../.github/workflows/windows-release.yml), which builds the x64 JNI DLL with MSVC and packages both desktop editions on Windows.
