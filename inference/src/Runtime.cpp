@@ -11,25 +11,30 @@ namespace {
 
 struct Config {
     std::size_t blocks, width, heads, kv_heads, head_width, feed_forward, vocabulary, context, rotated;
+    const std::string architecture;
     float theta, epsilon, attention, embedding, residual, logits;
 
-    explicit Config(const Json& meta) {
-        auto dimension = [&](const char* key, std::size_t maximum) {
-            const auto value = meta.at(key).get<std::int64_t>();
-            require(value > 0 && static_cast<std::uint64_t>(value) <= maximum, std::string("Invalid ") + key);
+    explicit Config(const Json& meta) : architecture(meta.at("general.architecture").get<std::string>()) {
+        auto dimension = [&](const char* suffix, std::size_t maximum, std::size_t fallback = 0) {
+            const auto key = architecture + "." + suffix;
+            const auto value = meta.value(key, static_cast<std::int64_t>(fallback));
+            require(value > 0 && static_cast<std::uint64_t>(value) <= maximum, "Invalid " + key);
             return static_cast<std::size_t>(value);
         };
-        auto scale = [&](const char* key) {
-            const auto value = meta.at(key).get<float>();
-            require(std::isfinite(value) && value > 0, std::string("Invalid ") + key);
+        auto scale = [&](const char* suffix, float fallback = 0) {
+            const auto key = architecture + "." + suffix;
+            const auto value = meta.value(key, fallback);
+            require(std::isfinite(value) && value > 0, "Invalid " + key);
             return value;
         };
-        blocks = dimension("granite.block_count", 128);
-        width = dimension("granite.embedding_length", 8192);
-        heads = dimension("granite.attention.head_count", 128);
-        require(width % heads == 0, "Attention width must be divisible by head count");
-        head_width = width / heads;
-        const auto& kv = meta.at("granite.attention.head_count_kv");
+        blocks = dimension("block_count", 128);
+        width = dimension("embedding_length", 8192);
+        heads = dimension("attention.head_count", 128);
+        require(width % heads == 0 || meta.contains(architecture + ".attention.key_length"),
+                "Attention width must be divisible by head count when head width is implicit");
+        head_width = dimension("attention.key_length", 256, width / heads);
+        require(dimension("attention.value_length", 256, head_width) == head_width, "Mismatched key/value head widths");
+        const auto& kv = meta.at(architecture + ".attention.head_count_kv");
         if (kv.is_array()) {
             require(kv.size() == blocks, "Invalid layer KV head metadata");
             kv_heads = kv[0].get<std::size_t>();
@@ -40,28 +45,39 @@ struct Config {
             kv_heads = kv.get<std::size_t>();
         }
         require(kv_heads > 0 && kv_heads <= heads && heads % kv_heads == 0, "Invalid grouped-query configuration");
-        feed_forward = dimension("granite.feed_forward_length", 32768);
-        vocabulary = dimension("granite.vocab_size", 262144);
-        context = std::min(dimension("granite.context_length", 1048576), context_limit);
-        rotated = dimension("granite.rope.dimension_count", head_width);
+        feed_forward = dimension("feed_forward_length", 32768);
+        vocabulary = dimension("vocab_size", 262144, meta.at("tokenizer.ggml.tokens").size());
+        context = std::min(dimension("context_length", 1048576), context_limit);
+        rotated = dimension("rope.dimension_count", head_width, head_width);
         require(rotated % 2 == 0, "RoPE dimension must be even");
-        require(meta.value("granite.expert_count", 0) == 0 && meta.value("granite.expert_used_count", 0) == 0,
-                "Mixture-of-experts Granite checkpoints are unsupported");
-        require(meta.value("granite.rope.scaling.type", "none") == "none", "Scaled RoPE is unsupported");
-        theta = scale("granite.rope.freq_base");
-        epsilon = scale("granite.attention.layer_norm_rms_epsilon");
-        attention = scale("granite.attention.scale");
-        embedding = scale("granite.embedding_scale");
-        residual = scale("granite.residual_scale");
-        logits = scale("granite.logit_scale");
+        require(meta.value(architecture + ".expert_count", 0) == 0 && meta.value(architecture + ".expert_used_count", 0) == 0,
+                "Mixture-of-experts checkpoints are unsupported");
+        require(meta.value(architecture + ".rope.scaling.type", "none") == "none", "Scaled RoPE is unsupported");
+        theta = scale("rope.freq_base");
+        epsilon = scale("attention.layer_norm_rms_epsilon");
+        if (granite()) {
+            attention = scale("attention.scale");
+            embedding = scale("embedding_scale");
+            residual = scale("residual_scale");
+            logits = scale("logit_scale");
+        } else {
+            require(meta.value(architecture + ".attention.sliding_window", 0) == 0,
+                    "Sliding-window Qwen checkpoints are unsupported");
+            attention = 1.0f / std::sqrt(static_cast<float>(head_width));
+            embedding = residual = logits = 1.0f;
+        }
     }
 
+    bool granite() const { return architecture == "granite"; }
+    bool qwen2() const { return architecture == "qwen2"; }
+    std::size_t q_width() const { return heads * head_width; }
     std::size_t kv_width() const { return kv_heads * head_width; }
 };
 
 struct Layer {
     Tensor attention_norm, q, k, v, output;
     Tensor feed_norm, gate, up, down;
+    std::vector<float> q_bias, k_bias, v_bias, q_norm, k_norm;
     std::vector<float> keys, values;
 };
 
@@ -80,27 +96,44 @@ struct Runtime::Impl {
           final_norm(tensor("output_norm.weight", config.width, 1)),
           output(file.tensors.contains("output.weight") ?
               tensor("output.weight", config.width, config.vocabulary) : embeddings),
-          x(config.width), normalized(config.width), q(config.width), k(config.kv_width()), v(config.kv_width()),
-          attended(config.width), projected(config.width), gate(config.feed_forward), up(config.feed_forward),
+          x(config.width), normalized(config.width), q(config.q_width()), k(config.kv_width()), v(config.kv_width()),
+          attended(config.q_width()), projected(config.width), gate(config.feed_forward), up(config.feed_forward),
           logits(config.vocabulary), rope_cos(config.rotated / 2), rope_sin(config.rotated / 2),
           rope_frequency(config.rotated / 2), scores(config.heads * config.context) {
         require(tokenizer.size() == config.vocabulary, "Vocabulary size differs from model metadata");
-        require(file.tensors.size() == 2 + config.blocks * 9 + (file.tensors.contains("output.weight") ? 1 : 0),
-                "Unexpected tensors in dense Granite checkpoint");
+        require(file.tensors.size() == 2 + config.blocks * (config.granite() ? 9 : config.qwen2() ? 12 : 11) +
+                (file.tensors.contains("output.weight") ? 1 : 0), "Unexpected tensors in " + config.architecture + " checkpoint");
         layers.reserve(config.blocks);
         for (std::size_t i = 0; i < config.blocks; ++i) {
             const auto name = "blk." + std::to_string(i) + ".";
             layers.push_back({
                 tensor(name + "attn_norm.weight", config.width, 1),
-                tensor(name + "attn_q.weight", config.width, config.width),
+                tensor(name + "attn_q.weight", config.width, config.q_width()),
                 tensor(name + "attn_k.weight", config.width, config.kv_width()),
                 tensor(name + "attn_v.weight", config.width, config.kv_width()),
-                tensor(name + "attn_output.weight", config.width, config.width),
+                tensor(name + "attn_output.weight", config.q_width(), config.width),
                 tensor(name + "ffn_norm.weight", config.width, 1),
                 tensor(name + "ffn_gate.weight", config.width, config.feed_forward),
                 tensor(name + "ffn_up.weight", config.width, config.feed_forward),
-                tensor(name + "ffn_down.weight", config.feed_forward, config.width), {}, {},
+                tensor(name + "ffn_down.weight", config.feed_forward, config.width), {}, {}, {}, {}, {}, {}, {},
             });
+            auto& layer = layers.back();
+            auto vector = [&](const char* suffix, std::size_t width) {
+                const auto weights = tensor(name + suffix, width, 1);
+                std::vector<float> result(width);
+                unpack_row(weights.type, weights.data, result);
+                require(std::all_of(result.begin(), result.end(), [](float v) { return std::isfinite(v); }),
+                        name + suffix + " contains non-finite values");
+                return result;
+            };
+            if (config.qwen2()) {
+                layer.q_bias = vector("attn_q.bias", config.q_width());
+                layer.k_bias = vector("attn_k.bias", config.kv_width());
+                layer.v_bias = vector("attn_v.bias", config.kv_width());
+            } else if (!config.granite()) {
+                layer.q_norm = vector("attn_q_norm.weight", config.head_width);
+                layer.k_norm = vector("attn_k_norm.weight", config.head_width);
+            }
         }
         for (std::size_t i = 0; i < rope_frequency.size(); ++i)
             rope_frequency[i] = std::pow(static_cast<double>(config.theta), -2.0 * i / config.rotated);
@@ -112,7 +145,7 @@ struct Runtime::Impl {
         if (scalar || request == "cpu") return;
 #ifdef SCP_ENABLE_CUDA
         try {
-            const auto batch_activations = prefill_batch * std::max(config.width, config.feed_forward);
+            const auto batch_activations = prefill_batch * std::max({config.width, config.feed_forward, config.q_width()});
             auto candidate = std::make_unique<CudaBackend>(batch_activations,
                 std::max(config.vocabulary, batch_activations));
             auto upload = [&](const Tensor& matrix) {
@@ -201,14 +234,38 @@ struct Runtime::Impl {
         for (std::size_t i = 0; i < normalized.size(); ++i) normalized[i] *= x[i] * scale;
     }
 
+    void prepare_attention(const Layer& layer) {
+        const auto add_bias = [](std::span<float> activations, std::span<const float> bias) {
+            for (std::size_t i = 0; i < bias.size(); ++i) activations[i] += bias[i];
+        };
+        const auto normalize_heads = [&](std::span<float> activations, std::span<const float> weights) {
+            if (weights.empty()) return;
+            for (std::size_t offset = 0; offset < activations.size(); offset += config.head_width) {
+                auto head = activations.subspan(offset, config.head_width);
+                const auto sum = vector_dot(head.data(), head.data(), head.size(), simd);
+                const auto scale = 1.0f / std::sqrt(sum / head.size() + config.epsilon);
+                for (std::size_t i = 0; i < head.size(); ++i) head[i] *= weights[i] * scale;
+            }
+        };
+        add_bias(q, layer.q_bias);
+        add_bias(k, layer.k_bias);
+        add_bias(v, layer.v_bias);
+        normalize_heads(q, layer.q_norm);
+        normalize_heads(k, layer.k_norm);
+        rotate(q, config.heads);
+        rotate(k, config.kv_heads);
+    }
+
     void rotate(std::span<float> features, std::size_t heads) const {
-        // The Granite GGUF stores Q and K rows in consecutive rotary pairs.
+        // Granite GGUF uses adjacent rotary pairs. Dense Qwen uses split head halves.
         for (std::size_t head = 0; head < heads; ++head) {
             auto* channel = features.data() + head * config.head_width;
             for (std::size_t i = 0; i < rope_cos.size(); ++i) {
-                const auto a = channel[2 * i], b = channel[2 * i + 1];
-                channel[2 * i] = a * rope_cos[i] - b * rope_sin[i];
-                channel[2 * i + 1] = a * rope_sin[i] + b * rope_cos[i];
+                const auto first = config.granite() ? 2 * i : i;
+                const auto second = config.granite() ? first + 1 : i + rope_cos.size();
+                const auto a = channel[first], b = channel[second];
+                channel[first] = a * rope_cos[i] - b * rope_sin[i];
+                channel[second] = a * rope_sin[i] + b * rope_cos[i];
             }
         }
     }
@@ -305,8 +362,8 @@ struct Runtime::Impl {
 
     struct Batch {
         Batch(std::size_t tokens, const Config& conf)
-            : residual(tokens * conf.width), norm(residual.size()), query(residual.size()),
-              key(tokens * conf.kv_width()), value(key.size()), attended(residual.size()),
+            : residual(tokens * conf.width), norm(residual.size()), query(tokens * conf.q_width()),
+              key(tokens * conf.kv_width()), value(key.size()), attended(query.size()),
               projection(residual.size()), gate(tokens * conf.feed_forward), up(gate.size()) {}
         std::vector<float> residual, norm, query, key, value, attended, projection, gate, up;
     };
@@ -335,14 +392,13 @@ struct Runtime::Impl {
             matvec_batch(layer.k, batch.norm, batch.key, size, cancelled);
             matvec_batch(layer.v, batch.norm, batch.value, size, cancelled);
             for (std::size_t t = 0; t < size; ++t) {
-                std::copy_n(batch.query.data() + t * width, width, q.data());
+                std::copy_n(batch.query.data() + t * q.size(), q.size(), q.data());
                 std::copy_n(batch.key.data() + t * kv, kv, k.data());
                 std::copy_n(batch.value.data() + t * kv, kv, v.data());
                 set_rope(position + t);
-                rotate(q, config.heads);
-                rotate(k, config.kv_heads);
+                prepare_attention(layer);
                 attention(layer, position + t, cancelled);
-                std::copy(attended.begin(), attended.end(), batch.attended.begin() + t * width);
+                std::copy(attended.begin(), attended.end(), batch.attended.begin() + t * attended.size());
             }
             matvec_batch(layer.output, batch.attended, batch.projection, size, cancelled);
             residual_add();
@@ -376,8 +432,7 @@ struct Runtime::Impl {
             matvec(layer.q, normalized, q, cancelled);
             matvec(layer.k, normalized, k, cancelled);
             matvec(layer.v, normalized, v, cancelled);
-            rotate(q, config.heads);
-            rotate(k, config.kv_heads);
+            prepare_attention(layer);
             attention(layer, position, cancelled);
             matvec(layer.output, attended, projected, cancelled);
             for (std::size_t i = 0; i < x.size(); ++i) x[i] += config.residual * projected[i];

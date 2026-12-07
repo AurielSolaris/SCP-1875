@@ -21,6 +21,8 @@ dependencies {
     implementation(project(":persistence"))
     implementation(project(":game-io"))
     implementation(project(":uci-client"))
+    implementation(project(":analysis-core"))
+    implementation(project(":analysis-uci"))
     add(engineTemplate.name, project(mapOf("path" to ":gameplay-engine", "configuration" to "standaloneEngine")))
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
@@ -32,6 +34,7 @@ kotlin { jvmToolchain(21) }
 val appIcon = rootProject.file("DOCS/logo/chess-ception-256.png")
 tasks.processResources {
     from(appIcon) { into("icons") }
+    from(rootProject.file("assets/fonts")) { into("fonts") }
     from(engineTemplate) {
         into("engine")
         rename { "standalone.jar" }
@@ -51,7 +54,7 @@ compose.desktop {
         mainClass = "chess.MainKt"
         nativeDistributions {
             packageName = "ChessCeption"
-            modules("java.prefs", "java.sql", "jdk.unsupported")
+            modules("java.prefs", "java.sql", "java.net.http", "jdk.unsupported")
             linux { iconFile.set(appIcon) }
         }
     }

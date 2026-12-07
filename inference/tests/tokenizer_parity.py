@@ -1,4 +1,4 @@
-"""Compare native token IDs with IBM's tokenizer.json and chat_template.jinja."""
+"""Compare native token IDs with a checkpoint's official tokenizer and template."""
 
 import argparse
 import json
@@ -40,7 +40,11 @@ def main():
         {"role": "user", "content": "What do you see?"},
     ]
     system = "You are SCP-1875."
-    template = Environment(trim_blocks=True, lstrip_blocks=True).from_string((args.reference / "chat_template.jinja").read_text(encoding="utf-8"))
+    template_path = args.reference / "chat_template.jinja"
+    source = template_path.read_text(encoding="utf-8") if template_path.is_file() else json.loads(
+        (args.reference / "tokenizer_config.json").read_text(encoding="utf-8")
+    )["chat_template"]
+    template = Environment(trim_blocks=True, lstrip_blocks=True).from_string(source)
     rendered = template.render(
         messages=[{"role": "system", "content": system}] + messages,
         add_generation_prompt=True,

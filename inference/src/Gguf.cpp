@@ -121,7 +121,9 @@ Gguf::Gguf(const std::string& path) : metadata(Json::object()), mapping_(std::ma
         require(!metadata.contains(name), "Duplicate GGUF metadata key");
         metadata[std::move(name)] = input.value(input.read<std::uint32_t>());
     }
-    require(metadata.value("general.architecture", "") == "granite", "Expected dense Granite GGUF architecture");
+    const auto architecture = metadata.value("general.architecture", "");
+    require(architecture == "granite" || architecture == "qwen2" || architecture == "qwen3",
+            "Unsupported GGUF architecture: " + architecture + ". Expected dense Granite, Qwen2, or Qwen3");
     const auto alignment = metadata.value("general.alignment", std::size_t{32});
     require(alignment >= 8 && alignment <= 4096 && (alignment & (alignment - 1)) == 0, "Invalid GGUF alignment");
     struct Entry {
@@ -134,7 +136,7 @@ Gguf::Gguf(const std::string& path) : metadata(Json::object()), mapping_(std::ma
     for (std::uint64_t index = 0; index < tensor_count; ++index) {
         auto name = input.string();
         const auto dims = input.read<std::uint32_t>();
-        require(dims == 1 || dims == 2, "Dense Granite tensors must be vectors or matrices");
+        require(dims == 1 || dims == 2, "Dense model tensors must be vectors or matrices");
         const auto width = input.read<std::uint64_t>();
         const auto rows = dims == 2 ? input.read<std::uint64_t>() : 1;
         require(width >= 1 && width <= (1U << 20) && rows >= 1 && rows <= (1U << 20), "Invalid GGUF tensor dimension");

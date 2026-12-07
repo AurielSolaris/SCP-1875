@@ -33,9 +33,13 @@ Select **Reference** to play the built-in opponent immediately. Select **UCI** t
 
 Click a piece and a highlighted destination to move. With **Move hints** enabled, dots mark legal moves and rings mark captures. To castle, select the king and click its marked destination or the corresponding rook. Select a completed game in the **Game library** and use **Previous** and **Next** to replay it. The app saves every move in `~/.chess-ception/games.sqlite` and resumes an unfinished game when reopened.
 
+## SCP-1875-A analysis
+
+Run the independent analysis app with `./gradlew :analysis-app:run`, or use **Analyse** above the board in Chess Ception to review the current position. The standalone app reviews FEN and PGN with Stockfish, shows candidate lines and move classifications, and exports annotated PGN, JSON, text, and SVG graphs. AI explanations are optional. [Build, CLI, Kotlin API, and AI setup](DOCS/ANALYSIS.MD)
+
 ## SCP-1875 commentary
 
-The optional dialogue runtime runs IBM Granite 4.2 3B or Granite 4.0 Micro in Q6_K locally on the CPU or through the optional CUDA backend. Once configured, the app restores the saved model at launch. The panel below the board automatically gives SCP-1875’s playful take after each opponent move. Use **Auto** to mute it or ask about the position yourself. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
+The optional dialogue runtime runs IBM Granite 4.2 3B, Granite 4.0 Micro, and supported dense Qwen2 and Qwen3 GGUFs locally on the CPU or through the optional CUDA backend. Once configured, the app restores the saved model at launch. The panel below the board automatically gives SCP-1875’s playful take after each opponent move. Use **Auto** to mute it or ask about the position yourself. Open **SCP dialogue** from Home or above the board to configure the model, edit its system prompt, and read the conversation. Dialogue sees saved game events and has no access to chess move execution.
 
 Chess runs with the normal JDK 21 setup. Build the optional native library once in `inference/build` and the Gradle launcher finds it automatically. Select your GGUF file on the dialogue page. [Granite CPU setup](DOCS/GRANITE.MD) · [Optional CUDA setup](DOCS/CUDA.MD)
 
@@ -101,7 +105,7 @@ The exported engine supports standard FEN and start-position move lists, move an
 
 ## License
 
-The original project code is licensed under the [MIT License](LICENSE). The bundled [Open Sans](desktop/src/main/resources/fonts/OpenSans-OFL.txt) and [Noto Sans Symbols 2](desktop/src/main/resources/fonts/OFL.txt) fonts carry their own SIL Open Font Licenses.
+The original project code is licensed under the [MIT License](LICENSE). The bundled [Open Sans](desktop/src/main/resources/fonts/OpenSans-OFL.txt) and [Noto Sans Symbols 2](assets/fonts/OFL.txt) fonts carry their own SIL Open Font Licenses.
 
 ## Logo assets
 

@@ -49,7 +49,7 @@ internal class DialogueController(
             initialized = true
             status = null
             if (document.settings.modelPath.isNotBlank()) {
-                status = "Loading saved Granite model…"
+                status = "Loading saved model…"
                 installModel(document, saveSettings = false)
             }
         }
@@ -57,7 +57,7 @@ internal class DialogueController(
 
     fun load(settings: DialogueSettings) {
         if (!initialized || settings.modelPath.isBlank() || settings.prompt.isBlank() || settings.workers !in 0..64) return
-        action("Loading Granite…") {
+        action("Loading model…") {
             installModel(document.copy(settings = settings), saveSettings = true)
         }
     }
@@ -80,7 +80,7 @@ internal class DialogueController(
             engine = opened
             document = next
             isLoaded = true
-            status = opened.backend?.let { "Granite is ready · $it" } ?: "Granite is ready."
+            status = opened.backend?.let { "Model is ready · $it" } ?: "Model is ready."
         }
     }
 

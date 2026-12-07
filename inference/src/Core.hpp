@@ -84,6 +84,8 @@ private:
     std::uint32_t role_start_{}, role_end_{}, eos_{};
     std::uint32_t think_open_{}, think_close_{};
     bool im_chat_ = false;
+    bool qwen_chat_ = false;
+    bool qwen_no_thinking_ = false;
 };
 
 void require(bool condition, std::string_view explanation);

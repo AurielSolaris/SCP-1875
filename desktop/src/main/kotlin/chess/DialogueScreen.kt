@@ -49,12 +49,12 @@ internal fun BoardCommentary(
                     Text(if (automatic) "Auto on" else "Auto off", fontSize = 12.sp)
                 }
             } else {
-                TextButton(onSettings) { Text("Set up Granite", fontSize = 12.sp) }
+                TextButton(onSettings) { Text("Set up model", fontSize = 12.sp) }
             }
         }
         val text = when {
             !controller.isLoaded && controller.busy -> controller.status.orEmpty()
-            !controller.isLoaded -> "Load Granite to enable commentary."
+            !controller.isLoaded -> "Load a model to enable commentary."
             controller.generating -> "Generating commentary…"
             controller.failed -> controller.status.orEmpty()
             else -> reply?.dialogue ?: if (automatic) "I’ll have a word after my move." else "Ask about this position."
@@ -127,11 +127,11 @@ internal fun DialogueScreen(
             Column(Modifier.weight(.85f).fillMaxHeight().background(Panel, Shape)
                 .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Model settings", fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(path, { path = it }, label = { Text("Granite Q6_K GGUF path") }, singleLine = true,
+                OutlinedTextField(path, { path = it }, label = { Text("Granite or Qwen GGUF path") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 OutlinedButton({
                     val chooser = JFileChooser().apply {
-                        dialogTitle = "Choose IBM Granite Q6_K GGUF"
+                        dialogTitle = "Choose a Granite or Qwen GGUF"
                         fileFilter = FileNameExtensionFilter("GGUF model", "gguf")
                     }
                     if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) path = chooser.selectedFile.absolutePath
@@ -171,7 +171,7 @@ internal fun DialogueScreen(
                 Text("Conversation", fontWeight = FontWeight.SemiBold)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = transcript,
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    if (memory.exchanges.isEmpty()) item { Text("Load Granite to discuss the current game.", color = Muted) }
+                    if (memory.exchanges.isEmpty()) item { Text("Load a model to discuss the current game.", color = Muted) }
                     items(memory.exchanges) { turn ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(turn.question, color = Muted)

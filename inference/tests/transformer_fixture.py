@@ -1,4 +1,4 @@
-"""Build a synthetic dense Granite GGUF and compare both inference paths with a double-precision reference."""
+"""Build synthetic dense Granite and Qwen GGUFs and compare both inference paths with a double-precision reference."""
 import argparse
 import json
 import math
@@ -7,8 +7,10 @@ import struct
 import subprocess
 
 
-def fixture(path, context=32768, granite42=False):
+def fixture(path, context=32768, granite42=False, architecture="granite"):
     d, heads, kv, hidden, blocks = 8, 2, 1, 12, 2
+    head_width = 6 if architecture == "qwen3" else d // heads
+    qwen = architecture.startswith("qwen")
     alphabet, counter = [], 256
     for byte in range(256):
         if 33 <= byte <= 126 or 161 <= byte <= 172 or byte >= 174:
@@ -16,12 +18,12 @@ def fixture(path, context=32768, granite42=False):
         else:
             alphabet.append(chr(counter))
             counter += 1
-    special = (["<|im_start|>", "<|im_end|>", "<think>", "</think>"] if granite42 else
+    special = (["<|im_start|>", "<|im_end|>", "<think>", "</think>"] if (granite42 or qwen) else
                ["<|start_of_role|>", "<|end_of_role|>", "<|end_of_text|>"])
     tokens = alphabet + special
-    arch = "granite."
+    arch = architecture + "."
     metadata = {
-        "general.architecture": (8, "granite"),
+        "general.architecture": (8, architecture),
         arch + "block_count": (4, blocks),
         arch + "context_length": (4, context),
         arch + "embedding_length": (4, d),
@@ -29,7 +31,7 @@ def fixture(path, context=32768, granite42=False):
         arch + "attention.head_count": (4, heads),
         arch + "attention.head_count_kv": (9, (4, [kv] * blocks)),
         arch + "vocab_size": (4, len(tokens)),
-        arch + "rope.dimension_count": (4, d // heads),
+        arch + "rope.dimension_count": (4, head_width),
         arch + "rope.freq_base": (6, 10000.0),
         arch + "attention.layer_norm_rms_epsilon": (6, 1e-5),
         arch + "attention.scale": (6, 0.5),
@@ -53,6 +55,15 @@ def fixture(path, context=32768, granite42=False):
             "tokenizer.ggml.eos_token_id": (4, 257),
             "tokenizer.chat_template": (8, "<|im_start|>system<|im_end|><|im_start|>assistant<think></think>"),
         })
+    if qwen:
+        for suffix in ("attention.scale", "embedding_scale", "residual_scale", "logit_scale", "vocab_size"):
+            metadata.pop(arch + suffix)
+        metadata.update({
+            arch + "attention.key_length": (4, head_width),
+            "tokenizer.ggml.pre": (8, "qwen2"),
+            "tokenizer.ggml.eos_token_id": (4, 257),
+            "tokenizer.chat_template": (8, "<|im_start|><|im_end|> add_generation_prompt enable_thinking"),
+        })
     weights = {}
 
     def matrix(name, columns, rows, norm=False):
@@ -69,11 +80,17 @@ def fixture(path, context=32768, granite42=False):
     for i in range(blocks):
         name = f"blk.{i}."
         for stem, columns, rows in [
-            ("attn_norm", d, 1), ("attn_q", d, d), ("attn_k", d, d // heads * kv),
-            ("attn_v", d, d // heads * kv), ("attn_output", d, d),
+            ("attn_norm", d, 1), ("attn_q", d, heads * head_width), ("attn_k", d, head_width * kv),
+            ("attn_v", d, head_width * kv), ("attn_output", heads * head_width, d),
             ("ffn_norm", d, 1), ("ffn_gate", d, hidden), ("ffn_up", d, hidden), ("ffn_down", hidden, d),
         ]:
             matrix(name + stem + ".weight", columns, rows, norm=stem.endswith("norm"))
+        if architecture == "qwen2":
+            for stem, columns in [("attn_q", heads * head_width), ("attn_k", head_width), ("attn_v", head_width)]:
+                matrix(name + stem + ".bias", columns, 1)
+        elif architecture == "qwen3":
+            for stem in ("attn_q_norm", "attn_k_norm"):
+                matrix(name + stem + ".weight", head_width, 1, norm=True)
 
     def packed(fmt, *args):
         return struct.pack("<" + fmt, *args)
@@ -108,49 +125,60 @@ def fixture(path, context=32768, granite42=False):
     return weights, d, heads, blocks
 
 
-def reference(weights, width, heads, layers, tokens):
-    head_width = width // heads
+def reference(weights, width, heads, layers, tokens, architecture="granite"):
+    qwen = architecture.startswith("qwen")
+    head_width = 6 if architecture == "qwen3" else width // heads
+    embedding_scale, residual_scale, logit_scale = (1, 1, 1) if qwen else (1.25, 0.5, 2)
+    attention_scale = head_width ** -0.5
 
     def dot(first, second):
         return math.fsum(a * b for a, b in zip(first, second))
 
     def mm(name, vector):
-        return [dot(row, vector) for row in weights[name + ".weight"]]
+        result = [dot(row, vector) for row in weights[name + ".weight"]]
+        bias = weights.get(name + ".bias")
+        return [a + b for a, b in zip(result, bias[0], strict=True)] if bias else result
 
     def norm(name, vector):
         scale = (dot(vector, vector) / len(vector) + 1e-5) ** -0.5
         return [a * b * scale for a, b in zip(vector, weights[name + ".weight"][0])]
 
-    def rotary(vector, position):
-        output = []
+    def rotary(vector, position, norm_name):
+        output = list(vector)
         for s in range(0, len(vector), head_width):
+            head = vector[s:s + head_width]
+            if architecture == "qwen3":
+                head = norm(norm_name, head)
             for pair in range(head_width // 2):
-                a, b = vector[s + 2 * pair:s + 2 * pair + 2]
+                first = pair if qwen else 2 * pair
+                second = pair + head_width // 2 if qwen else first + 1
+                a, b = head[first], head[second]
                 angle = position / 10000.0 ** (2 * pair / head_width)
-                output.extend((a * math.cos(angle) - b * math.sin(angle), a * math.sin(angle) + b * math.cos(angle)))
+                output[s + first] = a * math.cos(angle) - b * math.sin(angle)
+                output[s + second] = a * math.sin(angle) + b * math.cos(angle)
         return output
 
-    context = [[1.25 * element for element in weights["token_embd.weight"][token]] for token in tokens]
+    context = [[embedding_scale * element for element in weights["token_embd.weight"][token]] for token in tokens]
     for i in range(layers):
         name = f"blk.{i}."
         incoming = [norm(name + "attn_norm", vector) for vector in context]
-        queries = [rotary(mm(name + "attn_q", x), t) for t, x in enumerate(incoming)]
-        keys = [rotary(mm(name + "attn_k", x), t) for t, x in enumerate(incoming)]
+        queries = [rotary(mm(name + "attn_q", x), t, name + "attn_q_norm") for t, x in enumerate(incoming)]
+        keys = [rotary(mm(name + "attn_k", x), t, name + "attn_k_norm") for t, x in enumerate(incoming)]
         values = [mm(name + "attn_v", x) for x in incoming]
         for t, q in enumerate(queries):
             attended = []
             for h in range(heads):
-                scores = [0.5 * dot(q[h * head_width:(h + 1) * head_width], key) for key in keys[:t + 1]]
+                scores = [attention_scale * dot(q[h * head_width:(h + 1) * head_width], key) for key in keys[:t + 1]]
                 largest = max(scores)
                 probabilities = [math.exp(score - largest) for score in scores]
                 total = math.fsum(probabilities)
                 attended.extend(math.fsum(probabilities[j] * values[j][component] for j in range(t + 1)) / total
                                 for component in range(head_width))
-            residual = [a + 0.5 * b for a, b in zip(context[t], mm(name + "attn_output", attended))]
+            residual = [a + residual_scale * b for a, b in zip(context[t], mm(name + "attn_output", attended))]
             ffn = norm(name + "ffn_norm", residual)
             gated = [g / (1 + math.exp(-g)) * u for g, u in zip(mm(name + "ffn_gate", ffn), mm(name + "ffn_up", ffn))]
-            context[t] = [a + 0.5 * b for a, b in zip(residual, mm(name + "ffn_down", gated))]
-    return [value / 2 for value in mm("token_embd", norm("output_norm", context[-1]))]
+            context[t] = [a + residual_scale * b for a, b in zip(residual, mm(name + "ffn_down", gated))]
+    return [value / logit_scale for value in mm("token_embd", norm("output_norm", context[-1]))]
 
 
 def main():
@@ -169,6 +197,16 @@ def main():
         if error >= 1e-5:
             raise AssertionError(f"{mode} {params} differs from reference: {error}")
         print(f"{mode} {params}: max absolute logit error {error:.2e}")
+    for arch in ("qwen2", "qwen3"):
+        model = args.model.with_suffix(f".{arch}.gguf")
+        weights, width, heads, layers = fixture(model, architecture=arch)
+        expected = reference(weights, width, heads, layers, sequence, architecture=arch)
+        for mode, params in [("logits", ["1", "scalar"]), ("logits", ["4"]), ("logits-stepped", ["4"])]:
+            result = subprocess.run([args.cli, model, mode] + params, input=json.dumps(sequence),
+                                    capture_output=True, text=True, check=True)
+            error = max(abs(a - b) for a, b in zip(expected, json.loads(result.stdout), strict=True))
+            assert error < 1e-5, (arch, mode, params, error)
+            print(f"{arch} {mode} {params}: max absolute logit error {error:.2e}")
     too_long = subprocess.run([args.cli, args.model, "logits"], input=json.dumps([42] * 32769),
                               capture_output=True, text=True)
     assert too_long.returncode != 0 and "context" in too_long.stderr

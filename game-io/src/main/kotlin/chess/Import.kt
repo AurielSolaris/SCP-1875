@@ -10,12 +10,31 @@ private val notationSuffix = Regex("""[+#?!]+$""")
 private val destinationPattern = Regex("[a-h][1-8]")
 private val pgnResults = setOf("1-0", "0-1", "1/2-1/2", "*")
 
-fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
+data class PgnGame(val tags: Map<String, String>, val initial: FenPosition, val moves: List<Move>, val result: String)
+
+fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> =
+    parsePgn(text, allowSetup = false, onEmptyGame).map { game ->
+        val score = if (game.result == "1/2-1/2") "½-½" else game.result
+        Game(
+            opponent = game.tags["Black"]?.takeUnless(String::isBlank) ?: "Unknown Black",
+            humanSource = game.tags["White"]?.takeUnless(String::isBlank) ?: "Unknown White",
+            moves = game.moves,
+            result = if (game.result == "*") null else "$score · Imported result",
+            imported = true,
+            datasetUsername = normalizedUsername(game.tags["DatasetUsername"].orEmpty()),
+            sourceUrl = sourceLink(game.tags["Link"]),
+        )
+    }
+
+fun readStandardPgn(text: String): List<PgnGame> = parsePgn(text, allowSetup = true, onEmptyGame = null)
+
+private fun parsePgn(text: String, allowSetup: Boolean, onEmptyGame: (() -> Unit)?): List<PgnGame> {
     val input = text.removePrefix("\uFEFF")
-    val games = mutableListOf<Game>()
+    val games = mutableListOf<PgnGame>()
     val tags = mutableMapOf<String, String>()
     val moves = mutableListOf<Move>()
-    var position = Position()
+    var initial = FenPosition(Position(), 1)
+    var position = initial.position
     var variationDepth = 0
     var previousEnd = 0
 
@@ -28,17 +47,9 @@ fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
             return
         }
         if (tags["Result"]?.let { it != result } == true) fail("Result tag does not match the movetext.")
-        val score = if (result == "1/2-1/2") "½-½" else result
-        games += Game(
-            opponent = tags["Black"]?.takeUnless(String::isBlank) ?: "Unknown Black",
-            humanSource = tags["White"]?.takeUnless(String::isBlank) ?: "Unknown White",
-            moves = moves.toList(),
-            result = if (result == "*") null else "$score · Imported result",
-            imported = true,
-            datasetUsername = normalizedUsername(tags["DatasetUsername"].orEmpty()),
-            sourceUrl = sourceLink(tags["Link"]),
-        )
-        position = Position()
+        games += PgnGame(tags.toMap(), initial, moves.toList(), result)
+        initial = FenPosition(Position(), 1)
+        position = initial.position
         tags.clear()
         moves.clear()
     }
@@ -64,7 +75,8 @@ fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
             val tag = pgnTag.matchEntire(token) ?: fail("Malformed tag.")
             val key = tag.groupValues[1]
             val value = Regex("""\\(["\\])""").replace(tag.groupValues[2]) { it.groupValues[1] }
-            if ((key == "SetUp" && value == "1") || (key == "FEN" && value != Position().fen(0)) ||
+            if ((!allowSetup && ((key == "SetUp" && value == "1") ||
+                    (key == "FEN" && value != Position().fen(0)))) ||
                 (key == "Variant" && value.lowercase() !in setOf("standard", "chess", "normal"))) {
                 fail("Only standard chess games starting from the initial position are supported.")
             }
@@ -79,6 +91,14 @@ fun readPgn(text: String, onEmptyGame: (() -> Unit)? = null): List<Game> {
             continue
         }
         if (notation.isEmpty() || notation == "e.p.") continue
+        if (allowSetup && moves.isEmpty()) {
+            val fen = tags["FEN"]
+            if (tags["SetUp"] == "1" && fen == null) fail("The SetUp tag requires a FEN.")
+            if (fen != null) {
+                initial = runCatching { parseFen(fen) }.getOrElse { fail(it.message ?: "Invalid FEN.") }
+                position = initial.position
+            }
+        }
         val legal = StandardRules.candidates(position)
         val destination = destinationPattern.findAll(notation).lastOrNull()?.value
         val move = legal.singleOrNull {

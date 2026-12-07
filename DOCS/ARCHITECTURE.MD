@@ -42,7 +42,7 @@ Core tests own perft, move classification, special moves, draws, FEN, and SAN. D
 
 Stage 3 established the gameplay and training boundaries. The current module dependencies are listed under Stage 4.
 
-Training accepts game records and produces a move-preference model for the gameplay engine. The engine can run independently with its built-in evaluation or consume a trained model. SCP-1875-A is planned for a later stage and will use the shared chess core.
+Training accepts game records and produces a move-preference model for the gameplay engine. The engine can run independently with its built-in evaluation or consume a trained model. SCP-1875-A uses the shared chess core.
 
 The standalone build packages the gameplay engine, chess core, Kotlin runtime, and an empty preference model into one JAR. Desktop **Export engine** uses that JAR as a template and replaces its model and UCI name. Both builds use `chess.UciMainKt`, the existing model format, and the same resource names. The SQLite schema and saved setting keys are unchanged. A standalone engine test starts the JAR in a clean directory and checks its UCI handshake and depth-two search. Desktop tests exercise a fresh trained export alongside the frozen pre-refactor export.
 
@@ -75,6 +75,10 @@ The desktop export still uses the standalone engine template from Stage 3. The e
 ./gradlew :persistence:test :game-io:test :uci-client:test
 ./gradlew test build
 ```
+
+## Stage 5 · Independent analysis
+
+`:analysis-core` owns the API, PGN review, classification, opening catalogue, facts, and report formats. `:analysis-uci` supplies the persistent UCI backend and official Stockfish installation. `:analysis-store` owns review checkpoints. `:analysis-ai` supplies opt-in local and hosted explanations. `:analysis-app` is the standalone Compose client and `:analysis-cli` is the independent command-line client. Chess Ception embeds only the analysis core and UCI adapter for its position dialog. Both analysis entry points share evaluation and protocol logic. [Analysis build, API, and limits](ANALYSIS.MD)
 
 ## Optional R8 optimization for exported chess engines
 
