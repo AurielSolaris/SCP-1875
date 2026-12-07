@@ -38,6 +38,7 @@ Select the GGUF in **SCP dialogue** in Chess Ception or enter the local `scp-inf
 ## Runtime and dialogue
 
 - Loads little-endian GGUF v3, memory-maps the weights, and validates tensor bounds, dimensions, dtype, and Granite metadata. Q6_K uses the model's packed 256-weight blocks with signed group scales. The selected file also has F32 tensors. The scalar path is portable across supported little-endian POSIX builds. AVX2 is selected at runtime on supported x86 processors. [GGUF specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)
+- CPU prompt prefill unpacks each projection weight row once and reuses it across up to eight prompt tokens. For Q6_K weights on AVX2 CPUs, prefill uses the same SIMD block decoder as single-token inference. Use the CLI's `benchmark` mode to time prompt prefill and cached next-token inference separately.
 - Implements Granite's tokenizer with GPT-2 byte-level BPE, the checkpoint's chat markers and supported system/user/assistant template, RMS normalization, grouped-query causal attention, RoPE, SwiGLU, and GGUF model-specific multipliers. Prefill processes up to eight tokens per batch and reuses each dequantized weight row within the batch. Incremental generation uses packed Q6_K matrix-vector kernels and a reusable worker pool.
 - Reserves generation tokens within a 32,768-token limit. Identical prompt prefixes reuse the session's FP32 key/value cache. The cache grows on demand and a reset invalidates its contents for reuse. If needed, oldest dialogue turns are dropped from the prompt. An oversized system prompt and latest message produce an error. At 32K the selected model's K/V storage alone is 5 GiB, before mapped weights and inference scratch buffers.
 - JNI keeps the loaded model alive across generations and lets the app cancel, reset, or unload it. A session accepts one generation at a time. An in-flight call retains its own native reference during shutdown. The app does loading, generation, and persistence on background dispatchers.
@@ -81,6 +82,8 @@ printf '[8,32,64]' | inference/build/scp-infer "$CHESS_INFERENCE_MODEL" benchmar
 ```
 
 The tiny reference model completed 4,096, 8,192, 16,384, and 32,768 token prefill in 0.47, 1.65, 5.92, and 21.62 seconds at four workers. The 32K run fills the cache, leaving no room for a further token. These times exercise the context implementation. Real-model prefill at 4K–32K, peak memory at long contexts, CPU utilisation, and sustained cancellation latency require further profiling.
+
+A follow-up CPU benchmark on Granite 4.0 Micro Q6_K used four workers on an Intel Core Ultra 7 155H. Median 32-token prefill dropped from 6.17 s to 5.07 s (18%) after vectorizing Q6_K row unpacking. Each build ran three times with the CLI input `[8,32]`. The 8-token measurement includes the model's first weight access in each process, so the 32-token result is the better comparison for a warmed model.
 
 ```sh
 printf '[4096,8192,16384,32768]' | inference/build/scp-infer inference/build/test-granite.gguf benchmark 4

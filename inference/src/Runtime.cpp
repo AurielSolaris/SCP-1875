@@ -328,7 +328,7 @@ struct Runtime::Impl {
             unpacked.resize(weights.width);
             for (std::size_t row = begin; row < end; ++row) {
                 if ((row & 31) == 0) check_cancelled(cancelled);
-                unpack_row(weights.type, weights.row(row), unpacked);
+                unpack_row(weights.type, weights.row(row), unpacked, simd);
                 for (std::size_t token = 0; token < batch; ++token) {
                     out[token * weights.rows + row] = vector_dot(
                         unpacked.data(), input.data() + token * weights.width, weights.width, simd);

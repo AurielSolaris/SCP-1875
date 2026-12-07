@@ -16,7 +16,7 @@ using Json = nlohmann::json;
 
 float half(std::uint16_t value);
 std::size_t row_bytes(Weight type, std::size_t width);
-void unpack_row(Weight type, const std::byte* bytes, std::span<float> output);
+void unpack_row(Weight type, const std::byte* bytes, std::span<float> output, bool avx2 = false);
 float row_dot(Weight type, const std::byte* bytes, std::span<const float> input, bool avx2);
 float vector_dot(const float* a, const float* b, std::size_t size, bool avx2);
 bool cpu_has_avx2();

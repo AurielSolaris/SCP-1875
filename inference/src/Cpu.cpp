@@ -67,28 +67,44 @@ __attribute__((target("avx2"))) float sum8(__m256 sum) {
     return result;
 }
 
+struct Q6Vectors {
+    __m256 low, high;
+};
+
+__attribute__((target("avx2"), always_inline)) inline Q6Vectors unpack_q6_avx2(const Q6Group& layout) {
+    const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(layout.low));
+    const auto high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(layout.high));
+    const auto low_bits = _mm_and_si128(_mm_srl_epi16(low, _mm_cvtsi32_si128(layout.low_shift)), _mm_set1_epi8(15));
+    const auto high_bits = _mm_and_si128(_mm_srl_epi16(high, _mm_cvtsi32_si128(layout.high_shift)), _mm_set1_epi8(3));
+    const auto q = _mm_sub_epi8(_mm_or_si128(low_bits, _mm_slli_epi16(high_bits, 4)), _mm_set1_epi8(32));
+    const auto multiplier = _mm256_set1_ps(layout.multiplier);
+    return {
+        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q)), multiplier),
+        _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q, 8))), multiplier)
+    };
+}
+
+__attribute__((target("avx2"))) void unpack_q6_row_avx2(const std::byte* data, std::span<float> output) {
+    for (std::size_t offset = 0; offset < output.size(); offset += q6_width, data += q6_bytes) {
+        const float scale = half(load<std::uint16_t>(data + 208));
+        for (unsigned ordinal = 0; ordinal < 16; ++ordinal) {
+            const auto weights = unpack_q6_avx2(group(data, ordinal, scale));
+            auto* destination = output.data() + offset + ordinal * 16;
+            _mm256_storeu_ps(destination, weights.low);
+            _mm256_storeu_ps(destination + 8, weights.high);
+        }
+    }
+}
+
 __attribute__((target("avx2"))) float q6_avx2(const std::byte* data, const float* input, std::size_t width) {
     auto sum = _mm256_setzero_ps();
-    const auto lo_mask = _mm_set1_epi8(15);
-    const auto hi_mask = _mm_set1_epi8(3);
-    const auto bias = _mm_set1_epi8(32);
     for (std::size_t offset = 0; offset < width; offset += q6_width, data += q6_bytes) {
         const float scale = half(load<std::uint16_t>(data + 208));
         for (unsigned ordinal = 0; ordinal < 16; ++ordinal) {
-            const auto layout = group(data, ordinal, scale);
-            const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(layout.low));
-            const auto high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(layout.high));
-            const auto low_bits = _mm_and_si128(_mm_srl_epi16(low, _mm_cvtsi32_si128(layout.low_shift)), lo_mask);
-            const auto high_bits = _mm_and_si128(_mm_srl_epi16(high, _mm_cvtsi32_si128(layout.high_shift)), hi_mask);
-            const auto q = _mm_sub_epi8(_mm_or_si128(low_bits, _mm_slli_epi16(high_bits, 4)), bias);
-            const auto multiplier = _mm256_set1_ps(layout.multiplier);
+            const auto weights = unpack_q6_avx2(group(data, ordinal, scale));
             const auto* x = input + offset + ordinal * 16;
-            const auto a = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(q));
-            const auto b = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(q, 8)));
-            const auto wa = _mm256_mul_ps(a, multiplier);
-            const auto wb = _mm256_mul_ps(b, multiplier);
-            sum = _mm256_add_ps(sum, _mm256_mul_ps(wa, _mm256_loadu_ps(x)));
-            sum = _mm256_add_ps(sum, _mm256_mul_ps(wb, _mm256_loadu_ps(x + 8)));
+            sum = _mm256_add_ps(sum, _mm256_mul_ps(weights.low, _mm256_loadu_ps(x)));
+            sum = _mm256_add_ps(sum, _mm256_mul_ps(weights.high, _mm256_loadu_ps(x + 8)));
         }
     }
     return sum8(sum);
@@ -133,8 +149,16 @@ std::size_t row_bytes(Weight type, std::size_t width) {
     }
 }
 
-void unpack_row(Weight type, const std::byte* data, std::span<float> output) {
+void unpack_row(Weight type, const std::byte* data, std::span<float> output, bool avx2) {
     row_bytes(type, output.size());
+#if defined(SCP_AVX2)
+    if (avx2 && type == Weight::Q6_K) {
+        unpack_q6_row_avx2(data, output);
+        return;
+    }
+#else
+    (void)avx2;
+#endif
     if (type != Weight::Q6_K) {
         for (std::size_t i = 0; i < output.size(); ++i) output[i] = scalar_value(type, data, i);
         return;

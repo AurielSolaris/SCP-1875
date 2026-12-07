@@ -36,12 +36,13 @@ void quantization() {
             input[b * 256 + index] = (static_cast<int>(random() % 213) - 106) / 107.f;
         }
     }
-    scp::unpack_row(scp::Weight::Q6_K, packed.data() + 1, decoded);
-    expect(decoded == expected, "Q6_K reconstruction mismatch");
     double oracle = 0;
     for (std::size_t index = 0; index < input.size(); ++index)
         oracle += static_cast<double>(expected[index]) * input[index];
     for (bool simd : {false, scp::cpu_has_avx2()}) {
+        std::fill(decoded.begin(), decoded.end(), 0.f);
+        scp::unpack_row(scp::Weight::Q6_K, packed.data() + 1, decoded, simd);
+        expect(decoded == expected, "Q6_K reconstruction mismatch");
         const auto result = scp::row_dot(scp::Weight::Q6_K, packed.data() + 1, input, simd);
         expect(std::abs(result - oracle) < 0.07, "Q6_K dot differs from double precision reference");
     }
