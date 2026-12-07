@@ -21,7 +21,7 @@ Chess and analysis work without an AI model, GPU, or API key. Basic gameplay use
 
 ## Quick start
 
-Choose a Linux or Windows x64 portable archive by commentary backend and whether it includes the built-in Analyse button. Each archive contains a Java runtime. [Release downloads](https://github.com/AurielSolaris/SCP-1875/releases) · [Which edition to choose](DOCS/BUILD.MD#download-a-release)
+Download a Linux x64 portable archive by commentary backend and whether it includes the built-in Analyse button. Each archive contains a Java runtime. On Windows, [build from source](#build-and-run-on-windows). [Release downloads](https://github.com/AurielSolaris/SCP-1875/releases) · [Which edition to choose](DOCS/BUILD.MD#download-a-release)
 
 Use a full **JDK 21** and run Gradle from the repository root. The wrapper is included.
 
@@ -46,6 +46,43 @@ Launch either app using its executable.
 ```
 
 Each app image includes its Java runtime and knight icon. Keep the whole app-image directory together when you move it. The Gradle development run also displays the knight icon. The Linux builds were verified on x86-64. [Build details and app-menu shortcut](DOCS/BUILD.MD) · [Analysis packaging and platform coverage](DOCS/ANALYSIS.MD)
+
+### Build and run on Windows
+
+Use x64 Windows, a full **JDK 21** on `JAVA_HOME` and `PATH`, Git, and PowerShell. Clone the repository and open it in PowerShell.
+
+```powershell
+git clone https://github.com/AurielSolaris/SCP-1875.git
+cd SCP-1875
+java -version
+jpackage --version
+.\gradlew.bat :desktop:createDistributable
+.\desktop\build\compose\binaries\main\app\ChessCeption\ChessCeption.exe
+```
+
+The launcher includes the Chess Ception icon and a bundled Java runtime. Keep the whole `ChessCeption` folder together. Use `.\gradlew.bat -PwithAnalyzer=false :desktop:createDistributable` for an image that omits the Analyse button and its code. The two commands write to the same directory, so move or copy the first image before building the other. For a development launch, run `.\gradlew.bat :desktop:run`.
+
+Gameplay uses the bundled engine. To use Analyse, install a Windows Stockfish executable or configure another UCI engine. To enable local commentary, use the native build instructions below and select a supported Granite or Qwen GGUF in **SCP dialogue**.
+
+<details>
+<summary>Build the optional Windows commentary DLL</summary>
+
+Install Visual Studio 2022 or its Build Tools with the C++ desktop workload, CMake, and vcpkg. Set `VCPKG_INSTALLATION_ROOT` to your vcpkg folder and add its executable to `PATH`. Run these commands from the repository root.
+
+```powershell
+vcpkg install pcre2:x64-windows-static nlohmann-json:x64-windows-static
+cmake -S inference -B inference/build/windows -G "Visual Studio 17 2022" -A x64 `
+  "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake --build inference/build/windows --config Release --parallel
+ctest --test-dir inference/build/windows -C Release --output-on-failure
+$env:CHESS_INFERENCE_LIBRARY = (Resolve-Path inference/build/windows/Release/chessception_inference.dll).Path
+.\desktop\build\compose\binaries\main\app\ChessCeption\ChessCeption.exe
+```
+
+For CPU plus NVIDIA CUDA, install a compatible NVIDIA driver and CUDA toolkit with Visual Studio integration. Reuse the CMake command with a fresh directory such as `inference/build/windows-cuda` and add `-DSCP_ENABLE_CUDA=ON`. Build, test, and point `CHESS_INFERENCE_LIBRARY` at that directory's DLL instead. CUDA is tried automatically and falls back to CPU when initialization fails. [Windows build workflow](.github/workflows/windows-release.yml) · [Model setup](DOCS/GRANITE.MD)
+
+</details>
 
 ## Play and train
 
@@ -124,7 +161,7 @@ For native tests, first configure and build the C++ runtime, then run `ctest --t
 | Guide | Covers |
 | --- | --- |
 | [Documentation index](DOCS/README.MD) | All project guides |
-| [Linux build and run](DOCS/BUILD.MD) | Development launcher, packaged executables, and app-menu icon |
+| [Build and run](DOCS/BUILD.MD) | Development launcher, packaged executables, and app-menu icon |
 | [SCP-1875-A](DOCS/ANALYSIS.MD) | Position and game review, Stockfish, CLI, API, and AI providers |
 | [Architecture and compatibility](DOCS/ARCHITECTURE.MD) | Gradle module boundaries, persisted formats, engine export, and R8 |
 | [Native inference](DOCS/GRANITE.MD) | Granite and Qwen checkpoints, CPU build, and verification |

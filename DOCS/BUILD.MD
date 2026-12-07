@@ -4,7 +4,7 @@ Run these commands from the repository root. Use a full JDK 21 with `java`, `jli
 
 ## Download a release
 
-Choose a portable x64 archive for your operating system and extract the full `ChessCeption/` folder. Launch `bin/ChessCeption` on Linux or `ChessCeption.exe` on Windows. A Java runtime is included. The v0.1.0 Linux archives were built and tested on Arch Linux. The native inference library requires glibc 2.43 or newer, a C++ runtime providing `GLIBCXX_3.4.31`, and PCRE2 (`libpcre2-8.so.0`). The desktop launcher also needs the host graphics libraries. [GitHub releases](https://github.com/AurielSolaris/SCP-1875/releases)
+Choose a Linux x64 archive, extract the full `ChessCeption/` folder, and launch `bin/ChessCeption`. For native Windows builds, follow the [Windows instructions in the README](../README.md#build-and-run-on-windows). A Java runtime is included. The v0.1.0 Linux archives were built and tested on Arch Linux. The native inference library requires glibc 2.43 or newer, a C++ runtime providing `GLIBCXX_3.4.31`, and PCRE2 (`libpcre2-8.so.0`). The desktop launcher also needs the host graphics libraries. [GitHub releases](https://github.com/AurielSolaris/SCP-1875/releases)
 
 | Edition | Commentary runtime | Position analysis |
 | --- | --- | --- |
