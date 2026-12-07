@@ -20,7 +20,7 @@ Linux hardware and runtime snapshot captured on 2026-12-06. This is the laptop u
 | NPU | Intel integrated NPU, PCI `8086:7d1d`, `intel_vpu` |
 | I/O controllers | Intel Thunderbolt DMA and USB xHCI controllers |
 
-### NVIDIA is disabled
+### NVIDIA was disabled for the December 6 snapshot
 
 The owner identified the discrete adapter as an NVIDIA RTX A500 Laptop GPU and disabled it for this snapshot because of driver issues on this laptop. Linux enumerated only the Intel GPU, and neither `nvidia` nor `nouveau` was loaded. The kernel command line included `module_blacklist=nouveau`. See [compute-only CUDA setup](CUDA.MD) for using NVIDIA for Granite with Intel driving the display.
 
@@ -34,7 +34,7 @@ The owner identified the discrete adapter as an NVIDIA RTX A500 Laptop GPU and d
 | XWayland | `24.1.15-1` |
 | Intel graphics userspace | Mesa 26.3.1, Intel Vulkan package 26.3.1, OpenGL 4.6 with direct rendering on Mesa Intel Graphics (MTL) |
 
-The app uses Compose Desktop on the JVM. Its Linux default is Skiko software rendering unless a renderer is explicitly configured. The Granite dialogue runtime uses the CPU.
+The app uses Compose Desktop on the JVM. Its Linux default is Skiko software rendering unless a renderer is explicitly configured. The December 6 dialogue benchmark used the CPU.
 
 ## App and build runtime
 
@@ -48,3 +48,7 @@ The app uses Compose Desktop on the JVM. Its Linux default is Skiko software ren
 | Native toolchain | CMake 4.5.1, GCC 16.2.1, PCRE2 10.49, nlohmann-json 3.12.0 |
 
 Collected with `lscpu`, `lspci -nnk`, `lsblk`, `free`, `swapon`, `edid-decode`, `fastfetch`, `xrandr`, `glxinfo`, `pacman -Q`, `java -version`, and Linux sysfs. See the [device benchmarks](BENCHMARKS.MD) for the chess and Granite timings.
+
+## December 7 benchmark configuration
+
+The same laptop ran Arch kernel `7.3.7-arch1-1` on AC with the `powersave` governor. Intel graphics remained bound to `i915`. Linux also enumerated the RTX A500 Laptop GPU at PCI `10de:25bb` with 4,096 MiB of VRAM, bound to the NVIDIA open kernel module. `nvidia-smi` reported driver `620.85.02` and display output disabled. The CUDA toolkit was `13.5.0` and the benchmark used precompiled SM 86 kernels. This configuration enabled CUDA compute while the NVIDIA adapter stayed out of the display path. The owner’s earlier decision to disable NVIDIA followed driver issues on this laptop. [December 7 benchmarks](BENCHMARKS.MD)

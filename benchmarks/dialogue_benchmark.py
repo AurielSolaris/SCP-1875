@@ -1,4 +1,4 @@
-"""Time warm-file Granite CPU inference on a repeatable dialogue request."""
+"""Time native inference on a repeatable short dialogue request."""
 
 import argparse
 import json
@@ -9,19 +9,28 @@ import tempfile
 import time
 
 
-def measured(cli, model, mode, workers, payload):
-    with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as stdout:
+def measure_command(command, payload=""):
+    with (tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as stdout,
+          tempfile.TemporaryFile() as stderr):
         stdin.write(payload.encode())
         stdin.seek(0)
         start = time.perf_counter()
-        with subprocess.Popen([cli, model, mode, str(workers)], stdin=stdin, stdout=stdout) as process:
+        with subprocess.Popen(command, stdin=stdin, stdout=stdout, stderr=stderr) as process:
             _, status, usage = os.wait4(process.pid, 0)
             process.returncode = os.waitstatus_to_exitcode(status)
-            if process.returncode:
-                raise subprocess.CalledProcessError(process.returncode, process.args)
         elapsed = time.perf_counter() - start
         stdout.seek(0)
-        return stdout.read().decode().strip(), elapsed, usage
+        stderr.seek(0)
+        return stdout.read().decode().strip(), stderr.read().decode().strip(), elapsed, usage, process.returncode
+
+
+def measured(cli, model, mode, workers, payload):
+    command = [cli, model, mode, str(workers)]
+    stdout, stderr, elapsed, usage, status = measure_command(command, payload)
+    if status != 0:
+        describe(f"{mode} failed (exit {status})", elapsed, usage)
+        raise subprocess.CalledProcessError(status, command, output=stdout, stderr=stderr)
+    return stdout, elapsed, usage
 
 
 def describe(name, elapsed, usage):
@@ -35,6 +44,7 @@ def main():
     parser.add_argument("model", type=Path)
     args = parser.parse_args()
 
+    print(f"Model: {args.model.name}", flush=True)
     for workers in (4, 8):
         output, elapsed, usage = measured(args.cli, args.model, "benchmark", workers, "[8,32,64]")
         print(output, flush=True)
@@ -65,7 +75,11 @@ def main():
     }
     request = json.dumps(context)
     prompt, _, _ = measured(args.cli, args.model, "chat-tokens", 4, request)
-    output, elapsed, usage = measured(args.cli, args.model, "generate", 4, request)
+    try:
+        output, elapsed, usage = measured(args.cli, args.model, "generate", 4, request)
+    except subprocess.CalledProcessError as failure:
+        print(f"Structured reply failed ({len(json.loads(prompt))} prompt tokens): {failure.stderr}", flush=True)
+        raise SystemExit(failure.returncode) from None
     describe(f"Structured reply ({len(json.loads(prompt))} prompt tokens, 4 workers)", elapsed, usage)
     print(output, flush=True)
 

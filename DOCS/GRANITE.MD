@@ -33,7 +33,7 @@ The same C++ runtime selects dense `qwen2` and `qwen3` models from GGUF architec
 
 The CPU path was verified with **Qwen2.5 0.5B Instruct Q6_K** and **Qwen3 0.6B Q6_K**. The downloaded GGUFs matched the publisher’s hashes. The SHA-256 values were `2f82233630c349ccf6b8daccf48f9a7865713d9f08a2eadfa456cebe9b97c7f5` for Qwen2.5 and `a04bb243f993c137fa141d523d777ab610dbdc40cdebe2189bc5e8ad517ff7cf` for Qwen3. Official tokenizer IDs and the chat template matched for both, and both generated a structured JSON response. Quantized batched and incremental logits differed by at most 0.000054 on the tested prompt. Synthetic independent float references cover RoPE, Qwen2 biases, and Qwen3 per-head normalization. Qwen4, hybrid attention, MoE, and multimodal checkpoints are outside this test scope and are rejected by the dense native loader. [Official Qwen2.5 GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) · [Official Qwen3 GGUF](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF)
 
-Select the GGUF in **SCP dialogue** in Chess Ception or enter the local `scp-infer` binary and model path under **AI explanation settings** in SCP-1875-A. The native library and the CLI choose the architecture when loading the model. The existing CUDA projection backend is shared with the CPU path. These Qwen runs were verified on CPU.
+Select the GGUF in **SCP dialogue** in Chess Ception or enter the local `scp-infer` binary and model path under **AI explanation settings** in SCP-1875-A. The native library and the CLI choose the architecture when loading the model. The existing CUDA projection backend is shared with the CPU path. The tokenizer and logit comparisons above used the CPU. The later device benchmark measures both CPU and CUDA latency and memory on these checkpoints. [CPU and CUDA benchmark results](BENCHMARKS.MD#native-model-inference)
 
 ## Runtime and dialogue
 
@@ -63,7 +63,7 @@ python inference/tests/tokenizer_parity.py \
   --cli inference/build/scp-infer --model "$CHESS_INFERENCE_MODEL" --reference "$model_dir"
 ```
 
-## CPU measurements
+## Earlier CPU measurements
 
 Single runs on an Intel Core Ultra 7 155H Linux host with 30 GiB RAM, using a release build. The model load timings include header parsing and mapping. Pages are read into memory on demand, so prefill includes weight access. Decode is the time for one cached next token.
 

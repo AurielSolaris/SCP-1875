@@ -1,6 +1,6 @@
 # CUDA inference with Intel driving the display
 
-The optional CUDA backend accelerates Granite's attention projections, feed-forward projections, and output logits. It uploads their GGUF weights in the original packed format. Q6_K, Q8_0, F32, F16, and BF16 have dedicated CUDA projection kernels. Position encoding, attention, the FP32 KV cache, sampling, and tokenization remain on the CPU. The chess engine still runs on the JVM.
+The optional CUDA backend accelerates the attention projections, feed-forward projections, and output logits of supported Granite and dense Qwen models. It uploads their GGUF weights in the original packed format. Q6_K, Q8_0, F32, F16, and BF16 have dedicated CUDA projection kernels. Position encoding, attention, the FP32 KV cache, sampling, and tokenization remain on the CPU. The chess engine still runs on the JVM.
 
 CUDA is independent of the desktop renderer. Keep the internal panel and compositor on Intel, and launch Chess Ception normally. The inference backend uses the NVIDIA compute driver directly. [NVIDIA Optimus compute guide](https://wiki.archlinux.org/title/NVIDIA_Optimus#Use_NVIDIA_graphics_only_for_CUDA)
 
@@ -20,7 +20,7 @@ ctest --test-dir inference/build/cuda --output-on-failure
 
 The release build uses `-O2` for CUDA host and device code and for the native loader and JNI bridge. The CPU inference loop retains its existing `-O3` setting. NVCC embeds precompiled GPU machine code for SM 75, 80, 86, 89, and 90. It also embeds compute 90 PTX for driver JIT on compatible newer devices. To build native machine code for a different GPU, set `CMAKE_CUDA_ARCHITECTURES` at configuration time. For example, use `-DCMAKE_CUDA_ARCHITECTURES=120-real` for a device that reports compute capability 12.0. There are no runtime graphics shaders or graphics API calls in the CUDA path.
 
-The laptop's owner identified its discrete adapter as an **NVIDIA RTX A500 Laptop GPU**. This Ampere card is covered by the precompiled SM 86 image. For an A500-only build, set `-DCMAKE_CUDA_ARCHITECTURES=86-real`. Its 4 GB of VRAM is shared by the CUDA driver and any other GPU processes. Granite 4.2 3B Q6_K requires roughly the size of its 2.8 GiB GGUF file for packed projections, with additional CUDA workspace. [NVIDIA supported GPUs](https://download.nvidia.com/XFree86/Linux-x86_64/595.84/README/supportedchips.html) · [RTX A500 Laptop GPU specifications](https://www.notebookcheck.net/NVIDIA-RTX-A500-Laptop-GPU-GPU-Benchmarks-and-Specs.615863.0.html)
+The December 7 test system reported an **NVIDIA RTX A500 Laptop GPU** with 4,096 MiB of VRAM and display output disabled. This Ampere card is covered by the precompiled SM 86 image. For an A500-only build, set `-DCMAKE_CUDA_ARCHITECTURES=86-real`. Its 4 GB of VRAM is shared by the CUDA driver and any other GPU processes. Granite 4.2 3B Q6_K requires roughly the size of its 2.8 GiB GGUF file for packed projections, with additional CUDA workspace. [NVIDIA supported GPUs](https://download.nvidia.com/XFree86/Linux-x86_64/595.84/README/supportedchips.html) · [RTX A500 Laptop GPU specifications](https://www.notebookcheck.net/NVIDIA-RTX-A500-Laptop-GPU-GPU-Benchmarks-and-Specs.615863.0.html)
 
 ## Run
 
@@ -44,3 +44,5 @@ printf '[8,32,64]' | CHESS_INFERENCE_BACKEND=cuda \
 ```
 
 The CUDA test compares each supported projection format and several batch sizes against CPU reference results when a compute device is available. With no usable CUDA device it reports a skip. Actual speed depends on GPU, VRAM, PCIe transfers, and host attention time.
+
+The December 7 report measures the CPU and SM 86 CUDA builds on the same four Q6_K checkpoints and records sampled device memory. [CPU and CUDA benchmark results](BENCHMARKS.MD#native-model-inference)
