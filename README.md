@@ -21,7 +21,7 @@ Chess and analysis work without an AI model, GPU, or API key. Basic gameplay use
 
 ## Quick start
 
-Download a Linux x64 portable archive by commentary backend and whether it includes the built-in Analyse button. Each archive contains a Java runtime. On Windows, [build from source](#build-and-run-on-windows). [Release downloads](https://github.com/AurielSolaris/SCP-1875/releases) · [Which edition to choose](DOCS/BUILD.MD#download-a-release)
+Download a Linux or Windows x64 portable archive by commentary backend and whether it includes the built-in Analyse button. Each archive contains a Java runtime. For a Windows development build, [build from source](#build-and-run-on-windows). [Release downloads](https://github.com/AurielSolaris/SCP-1875/releases) · [Which edition to choose](DOCS/BUILD.MD#download-a-release)
 
 Use a full **JDK 21** and run Gradle from the repository root. The wrapper is included.
 
